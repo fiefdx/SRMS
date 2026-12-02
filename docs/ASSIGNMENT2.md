@@ -226,6 +226,21 @@ npm test        # 104 tests, run with --test-concurrency=1 so the schemas do not
 The tests run against `srms_test`, created and migrated by the test file itself; if MySQL is not running they
 skip with a clear message rather than failing obscurely.
 
+### Checking the brief, not just the code
+
+```
+npm run db:reset && npm run dev      # one terminal
+npm run verify:brief                 # another
+```
+
+`scripts/verify-brief.mjs` walks **every bullet of the Assignment 2 brief** against the running API — 91
+checks, grouped as the brief groups them (user management, menu, orders, reservations, events, authorization,
+validation, reservation validation, database, session, admin API, AI, error handling). Where a claim is about
+stored data it reads MySQL directly instead of trusting the response: that a user row exists, that
+`password_hash` is a bcrypt hash, that the order line has its generated `line_total`, that sentiment labels
+were written. It also proves the concurrency rule by firing two bookings at the same table at the same moment
+and requiring exactly one 201 and one 409. Current result: **91/91**.
+
 ---
 
 ## 9. Postman (5% of the grade)
@@ -254,8 +269,13 @@ needs a reset first.
 
 Files: [`docs/postman/SRMS.postman_collection.json`](postman/SRMS.postman_collection.json) and
 `SRMS.postman_environment.json` — 83 requests in 10 folders, covering **every endpoint the API advertises**
-(48 of them). Every request has a test script; verified end to end against the running API, all 83 return the
-status, message and `error.code` their scripts expect.
+(48 of them). Every request has a test script. Verified with Newman, which runs the same assertions Postman
+does: **83/83 requests, 142/142 assertions, 0 failures** (the demo collection: 34/34 and 55/55).
+
+The first Newman run found nine broken assertions in my own scripts (`.isNotEmpty()` is not chai, and three
+assertions read the response as if it were flat when it is `{ user: … }` / `{ item: … }`). The statuses and
+codes had passed a home-grown checker, which is the lesson worth saying out loud in the video: run the real
+runner.
 
 ### Set up (once)
 
