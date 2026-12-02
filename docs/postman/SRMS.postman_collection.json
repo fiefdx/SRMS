@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "SRMS — Smart Restaurant Management System (Assignment 2)",
-    "description": "REST API for the Smart Restaurant Management System.\n\nRun the server first: `cd server && npm run db:reset && npm run dev` (MySQL must be running).\n\nRun **00 Setup → Log in (customer)** and **Log in (admin)** once: they store `customerToken` and `adminToken` as collection variables, and every guarded request uses them.\n\nThe collection is ordered top to bottom: health, auth, menu, users, orders, reservations, events, admin reporting, AI, then the error cases. Running the whole collection exercises every endpoint and leaves the demo database in a sensible state.",
+    "name": "SRMS \u2014 Smart Restaurant Management System (Assignment 2)",
+    "description": "REST API for the Smart Restaurant Management System.\n\nRun the server first: `cd server && npm run db:reset && npm run dev` (MySQL must be running).\n\nRun **00 Setup \u2192 Log in (customer)** and **Log in (admin)** once: they store `customerToken` and `adminToken` as collection variables, and every guarded request uses them.\n\nThe collection is ordered top to bottom: health, auth, menu, users, orders, reservations, events, admin reporting, AI, then the error cases. Running the whole collection exercises every endpoint and leaves the demo database in a sensible state.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_postman_id": "a1b4c8e0-2201-4b7a-9d31-srms22010002"
   },
@@ -68,7 +68,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"200 response\", () => pm.response.to.have.status(200));",
-                  "pm.test('lists the endpoints', () => pm.expect(pm.response.json().endpoints).to.be.an('array').that.isNotEmpty());"
+                  "pm.test('lists the endpoints', () => pm.expect(pm.response.json().endpoints).to.be.an('array').with.length.above(0));"
                 ]
               }
             }
@@ -284,7 +284,7 @@
                 "register"
               ]
             },
-            "description": "Duplicate e-mail addresses come back as 409, and a short password as 422 — see the Errors folder."
+            "description": "Duplicate e-mail addresses come back as 409, and a short password as 422 \u2014 see the Errors folder."
           }
         },
         {
@@ -296,7 +296,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"200 response\", () => pm.response.to.have.status(200));",
-                  "pm.test('returns the signed-in account', () => pm.expect(pm.response.json().email).to.eql('demo@srms.dev'));"
+                  "pm.test('returns the signed-in account', () => pm.expect(pm.response.json().user.email).to.eql('demo@srms.dev'));"
                 ]
               }
             }
@@ -375,7 +375,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"401 response\", () => pm.response.to.have.status(401));",
-                  "pm.test('the message does not say which half was wrong', () => pm.expect(pm.response.json().error.code).to.eql('UNAUTHORIZED'); pm.expect(pm.response.json().error.message).to.eql('Email or password is incorrect'));"
+                  "pm.test('the message does not say which half was wrong', () => { pm.expect(pm.response.json().error.code).to.eql('UNAUTHORIZED'); pm.expect(pm.response.json().error.message).to.eql('Email or password is incorrect'); });"
                 ]
               }
             }
@@ -425,7 +425,7 @@
                 "exec": [
                   "pm.test(\"200 response\", () => pm.response.to.have.status(200));",
                   "pm.collectionVariables.set('menuItemId', pm.response.json().items[0].id);",
-                  "pm.test('items are returned', () => pm.expect(pm.response.json().items).to.be.an('array').that.isNotEmpty());"
+                  "pm.test('items are returned', () => pm.expect(pm.response.json().items).to.be.an('array').with.length.above(0));"
                 ]
               }
             }
@@ -500,7 +500,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"200 response\", () => pm.response.to.have.status(200));",
-                  "pm.test('facet lists are built from the data', () => pm.expect(pm.response.json().dietaryTags).to.include('gluten-free'));"
+                  "pm.test('facet lists are built from the data', () => pm.expect(pm.response.json().dietaryTags.map((t) => t.tag)).to.include('gluten-free'));"
                 ]
               }
             }
@@ -529,7 +529,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"200 response\", () => pm.response.to.have.status(200));",
-                  "pm.test('the id matches the request', () => pm.expect(String(pm.response.json().id)).to.eql(pm.variables.get('menuItemId')));"
+                  "pm.test('the id matches the request', () => pm.expect(pm.response.json().item.id).to.eql(Number(pm.collectionVariables.get('menuItemId'))));"
                 ]
               }
             }
@@ -577,7 +577,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Postman Special Pizza\",\n  \"category\": \"main\",\n  \"price\": 15.5,\n  \"description\": \"Created by the Postman collection so it can be updated and deleted again.\",\n  \"ingredients\": [\n    \"flour\",\n    \"tomato\",\n    \"mozzarella\"\n  ],\n  \"allergens\": [\n    \"gluten\",\n    \"dairy\"\n  ],\n  \"dietaryTags\": [\n    \"vegetarian\"\n  ],\n  \"available\": true,\n  \"todaySpecial\": false,\n  \"emoji\": \"🍕\"\n}",
+              "raw": "{\n  \"name\": \"Postman Special Pizza\",\n  \"category\": \"main\",\n  \"price\": 15.5,\n  \"description\": \"Created by the Postman collection so it can be updated and deleted again.\",\n  \"ingredients\": [\n    \"flour\",\n    \"tomato\",\n    \"mozzarella\"\n  ],\n  \"allergens\": [\n    \"gluten\",\n    \"dairy\"\n  ],\n  \"dietaryTags\": [\n    \"vegetarian\"\n  ],\n  \"available\": true,\n  \"todaySpecial\": false,\n  \"emoji\": \"\ud83c\udf55\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -747,7 +747,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"200 response\", () => pm.response.to.have.status(200));",
-                  "pm.test('no password hash in the response', () => pm.expect(pm.response.json()).to.not.have.property('password_hash'));"
+                  "pm.test('no password hash in the response', () => pm.expect(pm.response.json().user).to.not.have.property('password_hash'));"
                 ]
               }
             }
@@ -784,7 +784,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"200 response\", () => pm.response.to.have.status(200));",
-                  "pm.test('the phone number was saved', () => pm.expect(pm.response.json().phone).to.eql('+44 20 7946 0999'));"
+                  "pm.test('the phone number was saved', () => pm.expect(pm.response.json().user.phone).to.eql('+44 20 7946 0999'));"
                 ]
               }
             }
@@ -1459,7 +1459,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"200 response\", () => pm.response.to.have.status(200));",
-                  "pm.test('the line items come back with the snapshot prices', () => pm.expect(pm.response.json().order.items).to.be.an('array').that.isNotEmpty());"
+                  "pm.test('the line items come back with the snapshot prices', () => pm.expect(pm.response.json().order.items).to.be.an('array').with.length.above(0));"
                 ]
               }
             }
@@ -1871,7 +1871,7 @@
                 "reservations"
               ]
             },
-            "description": "The table assigned to the booking above is asked for again in the same slot — this is the double-booking guard."
+            "description": "The table assigned to the booking above is asked for again in the same slot \u2014 this is the double-booking guard."
           }
         },
         {
@@ -3121,7 +3121,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"200 response\", () => pm.response.to.have.status(200));",
-                  "pm.test('the fallback offers the suggested questions', () => pm.expect(pm.response.json().suggestedQuestions).to.not.be.empty);"
+                  "pm.test('the fallback offers the suggested questions', () => pm.expect(pm.response.json().suggestedQuestions).to.have.length.above(0));"
                 ]
               }
             }
@@ -3164,7 +3164,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"200 response\", () => pm.response.to.have.status(200));",
-                  "pm.test('rows were labelled', () => pm.expect(pm.response.json().breakdown).to.be.an('array').that.isNotEmpty());"
+                  "pm.test('rows were labelled', () => pm.expect(pm.response.json().breakdown).to.be.an('array').with.length.above(0));"
                 ]
               }
             }
@@ -3292,7 +3292,7 @@
     },
     {
       "name": "09 Errors & rules",
-      "description": "The shape of the answers when something goes wrong — the same envelope for every failure.",
+      "description": "The shape of the answers when something goes wrong \u2014 the same envelope for every failure.",
       "item": [
         {
           "name": "No token at all",

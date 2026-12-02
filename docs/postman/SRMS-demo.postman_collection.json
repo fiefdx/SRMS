@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "SRMS — DEMO (Assignment 2)",
-    "description": "Two runs in one collection.\n\n**00 Setup** always first (it stores the two tokens and works out the booking dates).\n**01 Core story** is the 12-request walkthrough that matches the demo script — enough for the video.\n**02 Brief coverage** adds the rest of the Assignment 2 use cases (user management, menu administration, order editing, booking changes and cancellation, special events, the AI sentiment bonus). Run it when you want to show a bullet from the brief that the core run did not touch.\n\nBefore recording: `cd server && npm run db:reset && npm run dev`. Re-recording is fine without a reset: the pre-request script picks the next day the restaurant is open, and the booking requests use the table the availability query reports as free.",
+    "name": "SRMS \u2014 DEMO (Assignment 2)",
+    "description": "Two runs in one collection.\n\n**00 Setup** always first (it stores the two tokens and works out the booking dates).\n**01 Core story** is the 12-request walkthrough that matches the demo script \u2014 enough for the video.\n**02 Brief coverage** adds the rest of the Assignment 2 use cases (user management, menu administration, order editing, booking changes and cancellation, special events, the AI sentiment bonus). Run it when you want to show a bullet from the brief that the core run did not touch.\n\nBefore recording: `cd server && npm run db:reset && npm run dev`. Re-recording is fine without a reset: the pre-request script picks the next day the restaurant is open, and the booking requests use the table the availability query reports as free.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_postman_id": "a1b4c8e0-2201-4b7a-9d31-srms22010003"
   },
@@ -96,7 +96,7 @@
   ],
   "item": [
     {
-      "name": "00 Setup — always run first",
+      "name": "00 Setup \u2014 always run first",
       "description": "Stores customerToken and adminToken and calculates the booking dates.",
       "item": [
         {
@@ -216,13 +216,13 @@
                 "login"
               ]
             },
-            "description": "Same endpoint, different role — the role is inside the token."
+            "description": "Same endpoint, different role \u2014 the role is inside the token."
           }
         }
       ]
     },
     {
-      "name": "01 Core story — the demo walkthrough",
+      "name": "01 Core story \u2014 the demo walkthrough",
       "description": "The shortest run that shows the design: sessions, server-side pricing, validation, the kitchen workflow, the double-booking guard, the assistant, the dashboard and the role check.",
       "item": [
         {
@@ -689,7 +689,7 @@
                 }
               ]
             },
-            "description": "SQL aggregates — and the order and booking from a few requests ago are already counted."
+            "description": "SQL aggregates \u2014 and the order and booking from a few requests ago are already counted."
           }
         },
         {
@@ -720,7 +720,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Demo Truffle Pizza\",\n  \"category\": \"main\",\n  \"description\": \"Added by the demo collection so it can be changed and removed again.\",\n  \"price\": 19.5,\n  \"ingredients\": [\n    \"flour\",\n    \"tomato\",\n    \"mozzarella\",\n    \"truffle oil\"\n  ],\n  \"allergens\": [\n    \"gluten\",\n    \"dairy\"\n  ],\n  \"dietaryTags\": [\n    \"vegetarian\"\n  ],\n  \"available\": true,\n  \"todaySpecial\": false,\n  \"emoji\": \"🍕\"\n}",
+              "raw": "{\n  \"name\": \"Demo Truffle Pizza\",\n  \"category\": \"main\",\n  \"description\": \"Added by the demo collection so it can be changed and removed again.\",\n  \"price\": 19.5,\n  \"ingredients\": [\n    \"flour\",\n    \"tomato\",\n    \"mozzarella\",\n    \"truffle oil\"\n  ],\n  \"allergens\": [\n    \"gluten\",\n    \"dairy\"\n  ],\n  \"dietaryTags\": [\n    \"vegetarian\"\n  ],\n  \"available\": true,\n  \"todaySpecial\": false,\n  \"emoji\": \"\ud83c\udf55\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -742,7 +742,7 @@
       ]
     },
     {
-      "name": "02 Brief coverage — the rest of the use cases",
+      "name": "02 Brief coverage \u2014 the rest of the use cases",
       "description": "Run after 00 and 01 (it reuses their ids). One request per Assignment 2 bullet the core run did not show.",
       "item": [
         {
@@ -799,7 +799,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"200 response\", () => pm.response.to.have.status(200));",
-                  "pm.test('no hash', () => pm.expect(pm.response.json()).to.not.have.property('password_hash'));"
+                  "pm.test('no hash', () => pm.expect(pm.response.json().user).to.not.have.property('password_hash'));"
                 ]
               }
             }
@@ -834,7 +834,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"200 response\", () => pm.response.to.have.status(200));",
-                  "pm.test('saved', () => pm.expect(pm.response.json().phone).to.eql('+44 20 7946 0123'));"
+                  "pm.test('saved', () => pm.expect(pm.response.json().user.phone).to.eql('+44 20 7946 0123'));"
                 ]
               }
             }
@@ -874,7 +874,7 @@
           }
         },
         {
-          "name": "Somebody else’s profile",
+          "name": "Somebody else\u2019s profile",
           "event": [
             {
               "listen": "test",
@@ -974,7 +974,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Demo Truffle Pizza\",\n  \"category\": \"main\",\n  \"description\": \"Added by the demo collection so it can be changed and removed again.\",\n  \"price\": 19.5,\n  \"ingredients\": [\n    \"flour\",\n    \"tomato\",\n    \"mozzarella\",\n    \"truffle oil\"\n  ],\n  \"allergens\": [\n    \"gluten\",\n    \"dairy\"\n  ],\n  \"dietaryTags\": [\n    \"vegetarian\"\n  ],\n  \"available\": true,\n  \"todaySpecial\": false,\n  \"emoji\": \"🍕\"\n}",
+              "raw": "{\n  \"name\": \"Demo Truffle Pizza\",\n  \"category\": \"main\",\n  \"description\": \"Added by the demo collection so it can be changed and removed again.\",\n  \"price\": 19.5,\n  \"ingredients\": [\n    \"flour\",\n    \"tomato\",\n    \"mozzarella\",\n    \"truffle oil\"\n  ],\n  \"allergens\": [\n    \"gluten\",\n    \"dairy\"\n  ],\n  \"dietaryTags\": [\n    \"vegetarian\"\n  ],\n  \"available\": true,\n  \"todaySpecial\": false,\n  \"emoji\": \"\ud83c\udf55\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1038,7 +1038,7 @@
                 "{{dishId}}"
               ]
             },
-            "description": "Only one dish may be today's special — the previous one is switched off in the same transaction."
+            "description": "Only one dish may be today's special \u2014 the previous one is switched off in the same transaction."
           }
         },
         {
@@ -1432,7 +1432,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"200 response\", () => pm.response.to.have.status(200));",
-                  "pm.test('rows labelled', () => pm.expect(pm.response.json().breakdown).to.be.an('array').that.isNotEmpty());"
+                  "pm.test('rows labelled', () => pm.expect(pm.response.json().breakdown).to.be.an('array').with.length.above(0));"
                 ]
               }
             }

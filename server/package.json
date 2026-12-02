@@ -16,6 +16,7 @@
     "migrate:fresh": "node scripts/migrate.js --fresh",
     "seed": "node scripts/seed.js",
     "db:reset": "npm run migrate:fresh && npm run seed",
+    "verify:brief": "node scripts/verify-brief.mjs",
     "test:watch": "node --test --test-concurrency=1 --watch"
   },
   "dependencies": {
