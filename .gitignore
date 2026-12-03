@@ -5,4 +5,4 @@ requirements/
 .DS_Store
 
 # Presentation / demo script (personal, not part of the submission code)
-docs/PRESENTATION-SCRIPT.md
+docs/PRESENTATION-SCRIPT*.md
