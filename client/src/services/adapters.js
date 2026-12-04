@@ -95,8 +95,11 @@ export function toReservation(reservation) {
     guests: Number(reservation.partySize),
     tableId: reservation.table?.id ?? null,
     tableLabel: reservation.table?.label ?? '',
+    seats: reservation.table?.seats ?? null,
+    area: reservation.table?.area ?? '',
     requirements: reservation.requirements ?? '',
     occasion: reservation.occasion ?? '',
+    menuSelection: reservation.menuSelection ?? [],
   };
 }
 

@@ -34,10 +34,16 @@ export class ApiError extends Error {
     this.details = details;
   }
 
-  /** Field messages for a form: { email: 'Enter your name', ... } */
+  /**
+   * Field messages for a form: { email: 'Enter your name', ... }
+   *
+   * `details` is an array of { field, message } on a validation failure, but a 409 carries an object of
+   * extras instead (conflictReference, overlap, triedTables…), which is context for a human rather than a
+   * message for an input. Iterating that object with for..of throws, so the shape is checked first.
+   */
   get fieldErrors() {
     const out = {};
-    for (const detail of this.details ?? []) {
+    for (const detail of Array.isArray(this.details) ? this.details : []) {
       if (detail?.field) out[detail.field] = detail.message ?? 'Check this field';
     }
     return out;

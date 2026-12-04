@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppContext } from './appStore';
 import usePersistentState from '../hooks/usePersistentState';
 import api, { readToken, saveToken, UNAUTHORIZED_EVENT } from '../services/api';
-import { toAccount, toFeedback, toMenuItem, toMenuRequest, toOrder } from '../services/adapters';
+import { toAccount, toFeedback, toMenuItem, toMenuRequest, toOrder, toReservation } from '../services/adapters';
 import { TABLES } from '../data/menuData';
 // Reservations and the local review mirror still seed from localStorage; orders do not (they come from
 // the API), and neither does the menu. Both remaining seeds go away with their own integration step.
-import { SEED_RESERVATIONS, SEED_FEEDBACK } from '../data/seedData';
-import { calcTotals, makeId, nextNumber } from '../utils/helpers';
+// The review mirror is the last thing still seeded locally; it moves to GET /admin/feedback with the
+// admin screens.
+import { SEED_FEEDBACK } from '../data/seedData';
+import { calcTotals } from '../utils/helpers';
 
 /**
  * Application store.
@@ -19,6 +21,22 @@ import { calcTotals, makeId, nextNumber } from '../utils/helpers';
  */
 
 /** Identifies a signed-out visitor so "My orders" only lists what this browser actually placed. */
+/**
+ * Add minutes to a HH:MM string without crossing midnight, then clamp to the day's closing time when the
+ * caller knows it: a booking at 22:00 on a night the kitchen shuts at 23:00 may run 90 minutes, but one at
+ * 22:30 may not.
+ */
+function clampToServiceDay(startTime, minutes, closingTime) {
+  const toMinutes = (value) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
+  const toTime = (total) =>
+    `${String(Math.floor((total % 1440) / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  const raw = toMinutes(startTime) + minutes;
+  const close = closingTime ? toMinutes(closingTime) : null;
+  const end = close !== null && raw > close ? close : raw;
+  // Never let the clamp produce an end that is not after the start (the API would reject it anyway).
+  return end <= toMinutes(startTime) ? toTime(toMinutes(startTime) + 30) : toTime(end);
+}
+
 /** 'YYYY-MM-DD' in the browser's own calendar; the API wants a local date and time, not UTC. */
 function localDate() {
   const now = new Date();
@@ -86,7 +104,19 @@ export function AppProvider({ children }) {
   const [ordersError, setOrdersError] = useState(null);
   const [ordersAttempt, setOrdersAttempt] = useState(0);
   const [guestOrder, setGuestOrder] = usePersistentState('guestOrder', null);
-  const [reservations, setReservations] = usePersistentState('reservations', SEED_RESERVATIONS);
+  /* ---------------------------------------------------------- reservations (API) */
+
+  /**
+   * Bookings come from the API, scoped by the token: GET /reservations answers with your own rows for a
+   * customer and with everything for an administrator. A guest booking is kept locally, because a booking
+   * placed without an account has nothing to list it back from.
+   */
+  const [reservations, setReservations] = useState([]);
+  const [reservationsLoading, setReservationsLoading] = useState(false);
+  const [reservationsError, setReservationsError] = useState(null);
+  const [reservationsAttempt, setReservationsAttempt] = useState(0);
+  const [guestReservation, setGuestReservation] = usePersistentState('guestReservation', null);
+
   const [feedback, setFeedback] = usePersistentState('feedback', SEED_FEEDBACK);
   /* ---------------------------------------------------------------- auth (API) */
 
@@ -329,66 +359,116 @@ export function AppProvider({ children }) {
     return updated;
   }, []);
 
-  /* ---------------------------------------------------------- reservations */
+  /* ----------------------------------------------------- reservations (API) */
+
+  useEffect(() => {
+    if (!user) {
+      setReservations([]);
+      return undefined;
+    }
+    const controller = new AbortController();
+    let active = true;
+    setReservationsLoading(true);
+    api
+      .get('/reservations', { query: { limit: 50, order: 'desc' }, signal: controller.signal })
+      .then((payload) => {
+        if (!active) return;
+        setReservations((payload.reservations ?? []).map(toReservation));
+        setReservationsError(null);
+      })
+      .catch((error) => {
+        if (!active || error.name === 'AbortError') return;
+        setReservationsError(error);
+      })
+      .finally(() => {
+        if (active) setReservationsLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [user, reservationsAttempt]);
+
+  const reloadReservations = useCallback(() => setReservationsAttempt((n) => n + 1), []);
 
   /**
-   * Client-side double-booking guard (the same rule will be enforced server-side in Assignment 2).
-   * A table is free when its seats fit the party and it is not already booked for that date+time.
+   * Availability is asked of the API rather than inferred from what this browser happens to have booked.
+   * The server answers from the table plan plus every live booking, under a row lock, so two people
+   * racing for the same table at the same second cannot both get it - which no amount of frontend code
+   * could promise.
    */
-  const findAvailableTable = useCallback(
-    (date, time, guests) => {
-      const bookedTableIds = new Set(
-        reservations
-          .filter((r) => r.date === date && r.time === time && r.status !== 'cancelled')
-          .map((r) => r.tableId),
-      );
-      return (
-        TABLES.find((table) => table.seats >= guests && !bookedTableIds.has(table.id)) ?? null
-      );
-    },
-    [reservations],
-  );
+  const findAvailableTables = useCallback(async ({ date, startTime, endTime, partySize, area }) => {
+    const payload = await api.get('/reservations/availability', {
+      query: { date, startTime, endTime, partySize, ...(area ? { area } : {}) },
+    });
+    return payload.tables ?? [];
+  }, []);
 
+  /**
+   * Book. The table is not chosen here: the API picks one that fits the party, or refuses. `end` defaults
+   * to 90 minutes after the start, clamped to whatever is left of that day's service.
+   */
   const createReservation = useCallback(
-    (form) => {
-      const table = findAvailableTable(form.date, form.time, form.guests);
-      if (!table) {
-        return { ok: false, error: 'No table is free for that date and time. Please pick another slot.' };
-      }
-      const reservation = {
-        id: makeId('RES', nextNumber(reservations, 'RES') + 1),
-        customerName: form.name,
-        email: form.email,
-        phone: form.phone,
-        date: form.date,
-        time: form.time,
-        guests: form.guests,
+    async (form) => {
+      const startTime = form.time;
+      const endTime = form.endTime ?? clampToServiceDay(startTime, 90, form.closingTime);
+      const payload = {
         type: form.type,
-        requirements: form.requirements,
-        tableId: table.id,
-        status: 'pending',
-        createdAt: new Date().toISOString(),
-        placedBy: user?.id ?? guestSessionId,
+        date: form.date,
+        startTime,
+        endTime,
+        partySize: Number(form.guests),
+        ...(form.tableId ? { tableId: form.tableId } : {}),
+        ...(form.occasion ? { occasion: form.occasion } : {}),
+        ...(form.requirements ? { requirements: form.requirements } : {}),
+        ...(user
+          ? {}
+          : {
+              contact: {
+                name: form.name.trim(),
+                email: form.email.trim(),
+                phone: form.phone.trim(),
+              },
+            }),
       };
-      setReservations((prev) => [reservation, ...prev]);
-      return { ok: true, reservation };
+
+      const result = await api.post('/reservations', payload);
+      const reservation = toReservation(result.reservation);
+      if (user) setReservations((prev) => [reservation, ...prev]);
+      else setGuestReservation(reservation);
+      return reservation;
     },
-    [findAvailableTable, reservations, setReservations, user, guestSessionId],
+    [setGuestReservation, user],
   );
 
-  const updateReservationStatus = useCallback(
-    (id, status) => {
-      setReservations((prev) =>
-        prev.map((reservation) => (reservation.id === id ? { ...reservation, status } : reservation)),
-      );
-    },
-    [setReservations],
-  );
+  /** A customer may cancel their own booking; the API refuses once it is completed. */
+  const updateReservationStatus = useCallback(async (id, status) => {
+    const result = await api.patch(`/reservations/${id}/status`, { status });
+    const updated = toReservation(result.reservation);
+    setReservations((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    return updated;
+  }, []);
 
-  const deleteReservation = useCallback(
-    (id) => setReservations((prev) => prev.filter((r) => r.id !== id)),
-    [setReservations],
-  );
+  /** Move a booking to another date, time or party size - allowed while it is still pending. */
+  const updateReservation = useCallback(async (id, changes) => {
+    const result = await api.patch(`/reservations/${id}`, changes);
+    const updated = toReservation(result.reservation);
+    setReservations((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    return updated;
+  }, []);
+
+  /** Admin only - a customer cancelling is a status change, never a deletion. */
+  const deleteReservation = useCallback(async (id) => {
+    await api.delete(`/reservations/${id}`);
+    setReservations((prev) => prev.filter((r) => r.id !== id));
+  }, []);
+
+  /**
+   * A booking made without an account exists on the server but nothing links it to this browser, so it
+   * cannot be listed back or changed - the API has no reference-plus-email proof for reservations the way
+   * it has for orders. This only forgets the local copy; the restaurant still holds the booking.
+   */
+  const clearGuestReservation = useCallback(() => setGuestReservation(null), [setGuestReservation]);
 
   /* ---------------------------------------------------------- menu (admin, API) */
 
@@ -542,12 +622,10 @@ export function AppProvider({ children }) {
     [orders, user, guestOrder],
   );
 
+  /** Same reasoning as myOrders: the scoping is the API's job, not the browser's. */
   const myReservations = useMemo(
-    () =>
-      user
-        ? reservations.filter((r) => r.placedBy === user.id || r.email === user.email)
-        : reservations.filter((r) => r.placedBy === guestSessionId),
-    [reservations, user, guestSessionId],
+    () => (user ? reservations : guestReservation ? [guestReservation] : []),
+    [reservations, user, guestReservation],
   );
 
   const value = useMemo(
@@ -567,6 +645,10 @@ export function AppProvider({ children }) {
       guestOrder,
       findGuestOrder,
       reservations,
+      reservationsLoading,
+      reservationsError,
+      reloadReservations,
+      guestReservation,
       myOrders,
       myReservations,
       guestSessionId,
@@ -587,10 +669,12 @@ export function AppProvider({ children }) {
       placeOrder,
       updateOrderStatus,
       cancelOrder,
-      findAvailableTable,
+      findAvailableTables,
       createReservation,
+      updateReservation,
       updateReservationStatus,
       deleteReservation,
+      clearGuestReservation,
       saveMenuItem,
       deleteMenuItem,
       toggleAvailability,
@@ -608,12 +692,14 @@ export function AppProvider({ children }) {
       menuItems, menuLoading, menuError, reloadMenu, favouriteIds,
       cart, cartCount, cartTotals,
       orders, ordersLoading, ordersError, reloadOrders, guestOrder, findGuestOrder,
-      reservations, myOrders, myReservations,
+      reservations, reservationsLoading, reservationsError, reloadReservations, guestReservation,
+      myOrders, myReservations,
       guestSessionId, feedback, user, authLoading, preferences,
       notifications, assistantOpen, openAssistant, closeAssistant, toggleAssistant,
       addToCart, removeFromCart, updateQuantity, clearCart, placeOrder,
-      updateOrderStatus, cancelOrder, findAvailableTable, createReservation, updateReservationStatus,
-      deleteReservation, saveMenuItem, deleteMenuItem, toggleAvailability,
+      updateOrderStatus, cancelOrder, findAvailableTables, createReservation, updateReservation,
+      updateReservationStatus, deleteReservation, clearGuestReservation,
+      saveMenuItem, deleteMenuItem, toggleAvailability,
       signIn, signUp, signOut, updateProfile, toggleFavourite, setDietaryPreferences, addFeedback,
       notify, dismissNotification,
     ],
