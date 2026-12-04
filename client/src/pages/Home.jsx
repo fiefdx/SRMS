@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../hooks/useApp';
 import MenuCard from '../components/MenuCard';
+import AsyncState from '../components/AsyncState';
 import { RESTAURANT_INFO } from '../data/aiKnowledgeBase';
 
 const STEPS = [
@@ -24,12 +25,17 @@ const STEPS = [
 ];
 
 export default function Home() {
-  const { menuItems, addToCart, notify, openAssistant } = useApp();
+  const { menuItems, menuLoading, menuError, reloadMenu, addToCart, notify, openAssistant } = useApp();
 
-  // Derived data with useMemo: recalculated only when the menu changes.
+  // Derived data with useMemo: recalculated only when the menu coming back from the API changes.
   const specials = useMemo(() => menuItems.filter((item) => item.todaySpecial), [menuItems]);
+  // "Popular" is not a flag anybody sets: it is counted from real order lines by the API.
   const popular = useMemo(
-    () => menuItems.filter((item) => item.popular && item.available).slice(0, 4),
+    () =>
+      menuItems
+        .filter((item) => item.available && Number(item.popularity) > 0)
+        .sort((a, b) => Number(b.popularity) - Number(a.popularity))
+        .slice(0, 4),
     [menuItems],
   );
 
@@ -62,15 +68,21 @@ export default function Home() {
           <h2>Today&apos;s specials</h2>
           <span className="muted small">Updated by the admin dashboard in real time</span>
         </div>
-        {specials.length === 0 ? (
-          <div className="empty">No specials set for today.</div>
-        ) : (
+        <AsyncState
+          loading={menuLoading}
+          error={menuError}
+          onRetry={reloadMenu}
+          empty={specials.length === 0}
+          loadingLabel="Loading today's specials…"
+          errorLabel="The menu service did not answer."
+          emptyText="No specials set for today."
+        >
           <div className="grid grid-2">
             {specials.map((item) => (
               <MenuCard key={item.id} item={item} onAdd={handleAdd} />
             ))}
           </div>
-        )}
+        </AsyncState>
       </section>
 
       <section style={{ marginTop: '2rem' }}>
@@ -78,11 +90,19 @@ export default function Home() {
           <h2>Popular right now</h2>
           <Link to="/menu">See the full menu →</Link>
         </div>
-        <div className="grid grid-2">
-          {popular.map((item) => (
-            <MenuCard key={item.id} item={item} onAdd={handleAdd} />
-          ))}
-        </div>
+        <AsyncState
+          loading={menuLoading}
+          error={menuError}
+          onRetry={reloadMenu}
+          empty={popular.length === 0}
+          emptyText="Nothing ordered yet — popularity is counted from real orders, so it appears as soon as the first orders arrive."
+        >
+          <div className="grid grid-2">
+            {popular.map((item) => (
+              <MenuCard key={item.id} item={item} onAdd={handleAdd} />
+            ))}
+          </div>
+        </AsyncState>
       </section>
 
       <section className="split" style={{ marginTop: '2rem' }}>

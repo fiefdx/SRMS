@@ -12,11 +12,15 @@ const INITIAL_FILTERS = {
 };
 
 /**
- * Custom hook that owns the menu filtering state and derives the visible list with useMemo.
- * Keeping this out of the page component makes the page easy to read and the filtering reusable
- * (the AI assistant uses the same matching rules through services/aiAssistant.js).
+ * Owns the menu filter controls, and (optionally) derives a visible list from the items it is given.
+ *
+ * Two callers, two modes:
+ *   - the customer menu page passes nothing and sends `filters` to the API, so MySQL does the
+ *     filtering, sorting and counting (see pages/Menu.jsx);
+ *   - the admin list passes the already-loaded menu and filters it locally, which is fine for a
+ *     back-of-house screen that keeps the whole menu on screen anyway.
  */
-export default function useMenuFilters(items, favouriteIds = []) {
+export default function useMenuFilters(items = [], favouriteIds = []) {
   const [filters, setFilters] = useState(INITIAL_FILTERS);
 
   const results = useMemo(() => {

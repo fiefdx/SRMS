@@ -6,11 +6,15 @@
  * menu document/table we intend to store in the database.
  */
 
+/**
+ * The ids are exactly the values the API accepts (menuSchemas.MENU_CATEGORIES): the category filter is
+ * sent to MySQL, so the browser and the server must spell them the same way.
+ */
 export const CATEGORIES = [
-  { id: 'starters', label: 'Starters' },
-  { id: 'mains', label: 'Mains' },
-  { id: 'desserts', label: 'Desserts' },
-  { id: 'beverages', label: 'Beverages' },
+  { id: 'starter', label: 'Starters' },
+  { id: 'main', label: 'Mains' },
+  { id: 'dessert', label: 'Desserts' },
+  { id: 'beverage', label: 'Beverages' },
 ];
 
 export const DIETARY_TAGS = [

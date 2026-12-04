@@ -17,6 +17,7 @@ export default function Account() {
     notify,
     preferences,
     setDietaryPreferences,
+    favouriteIds,
     menuItems,
     myOrders,
     myReservations,
@@ -33,9 +34,10 @@ export default function Account() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
 
+  // Favourite ids come from the account (GET /users/me/favourites); the titles from the menu list.
   const favourites = useMemo(
-    () => menuItems.filter((item) => preferences.favouriteIds.includes(item.id)),
-    [menuItems, preferences.favouriteIds],
+    () => menuItems.filter((item) => favouriteIds.includes(item.id)),
+    [menuItems, favouriteIds],
   );
 
   const handleChange = (id, value) => {

@@ -8,7 +8,7 @@ import { feedbackSummary, ordersByDay, orderedFrequency, reservationSummary, rev
 import { formatDate, formatMoney } from '../../utils/helpers';
 
 export default function AdminDashboard() {
-  const { orders, reservations, feedback, menuItems, resetDemoData, notify } = useApp();
+  const { orders, reservations, feedback, menuItems, reloadMenu, notify } = useApp();
 
   // All analytics is derived with useMemo: nothing is stored twice.
   const stats = useMemo(() => revenueSummary(orders), [orders]);
@@ -29,15 +29,15 @@ export default function AdminDashboard() {
         <button
           className="btn small ghost"
           onClick={() => {
-            resetDemoData();
-            notify('Demo data restored — menu, orders, bookings and feedback are back to the seeded state.', 'info');
+            reloadMenu();
+            notify('Menu reloaded from the API.', 'info');
           }}
         >
-          Restore demo data
+          Reload from server
         </button>
         <span className="small muted">
-          Useful when recording a demonstration: everything is stored in localStorage and can be reset
-          in one click.
+          The data lives in MySQL now. To put the demo data back, run <code>npm run db:reset</code> in
+          the server folder — the dashboard then reads the fresh numbers from the API.
         </span>
       </div>
 

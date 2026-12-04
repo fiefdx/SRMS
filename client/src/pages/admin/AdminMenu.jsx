@@ -3,6 +3,7 @@ import { useApp } from '../../hooks/useApp';
 import MenuFilters from '../../components/MenuFilters';
 import EmojiPicker from '../../components/EmojiPicker';
 import StatusBadge from '../../components/StatusBadge';
+import AsyncState from '../../components/AsyncState';
 import useMenuFilters from '../../hooks/useMenuFilters';
 import { CATEGORIES, DIETARY_TAGS } from '../../data/menuData';
 import { formatMoney } from '../../utils/helpers';
@@ -10,13 +11,13 @@ import { formatMoney } from '../../utils/helpers';
 const blankDraft = {
   id: null,
   name: '',
-  category: 'mains',
+  category: 'main',
   price: '',
   description: '',
   ingredients: '',
   dietary: [],
+  allergens: [],
   available: true,
-  popular: false,
   todaySpecial: false,
   emoji: '🍽️',
 };
@@ -29,17 +30,28 @@ const toDraft = (item) => ({
   description: item.description,
   ingredients: item.ingredients.join(', '),
   dietary: [...item.dietary],
+  // The form does not edit allergens yet, so they travel with the draft and are sent back unchanged.
+  allergens: [...(item.allergens ?? [])],
   available: item.available,
-  popular: item.popular,
   todaySpecial: item.todaySpecial,
   emoji: item.emoji,
 });
 
 export default function AdminMenu() {
-  const { menuItems, saveMenuItem, deleteMenuItem, toggleAvailability, resetMenu, notify } = useApp();
+  const {
+    menuItems,
+    menuLoading,
+    menuError,
+    reloadMenu,
+    saveMenuItem,
+    deleteMenuItem,
+    toggleAvailability,
+    notify,
+  } = useApp();
   const [draft, setDraft] = useState(blankDraft);
   const [errors, setErrors] = useState({});
   const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const { filters, setFilter, toggleDietary, resetFilters, results, activeFilterCount } =
     useMenuFilters(menuItems);
@@ -79,7 +91,11 @@ export default function AdminMenu() {
     return next;
   }
 
-  const handleSubmit = (event) => {
+  /**
+   * Local validation keeps the feedback instant, but the API has the last word: its field messages are
+   * put next to the inputs, so a rule that only exists server-side still explains itself.
+   */
+  const handleSubmit = async (event) => {
     event.preventDefault();
     const nextErrors = validate(draft);
     setErrors(nextErrors);
@@ -87,16 +103,38 @@ export default function AdminMenu() {
       notify('The menu item was not saved — check the highlighted fields.', 'error');
       return;
     }
-    const saved = saveMenuItem(draft);
-    notify(`${saved.name} ${draft.id ? 'updated' : 'added'} to the menu.`);
-    setEditing(false);
-    setDraft(blankDraft);
+    setBusy(true);
+    try {
+      const saved = await saveMenuItem(draft);
+      notify(`${saved.name} ${draft.id ? 'updated' : 'added'} to the menu.`);
+      setEditing(false);
+      setDraft(blankDraft);
+    } catch (error) {
+      setErrors(error.fieldErrors ?? {});
+      notify(error.message, 'error');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleDelete = (item) => {
+  const handleDelete = async (item) => {
     if (!window.confirm(`Delete "${item.name}" from the menu?`)) return;
-    deleteMenuItem(item.id);
-    notify(`${item.name} removed from the menu.`, 'info');
+    try {
+      await deleteMenuItem(item.id);
+      notify(`${item.name} removed from the menu.`, 'info');
+    } catch (error) {
+      // e.g. DISH_IN_USE: an order line references it, so the history stays intact.
+      notify(error.message, 'error');
+    }
+  };
+
+  const handleAvailability = async (item) => {
+    try {
+      const saved = await toggleAvailability(item.id);
+      notify(`${saved.name} is now ${saved.available ? 'available' : 'unavailable'}.`, 'info');
+    } catch (error) {
+      notify(error.message, 'error');
+    }
   };
 
   return (
@@ -115,8 +153,8 @@ export default function AdminMenu() {
         <button className="btn primary" onClick={startCreate}>
           Add menu item
         </button>
-        <button className="btn ghost" onClick={() => { resetMenu(); notify('Menu restored to the original dataset.', 'info'); }}>
-          Restore original menu
+        <button className="btn ghost" onClick={() => { reloadMenu(); notify('Menu reloaded from the API.', 'info'); }}>
+          Reload from server
         </button>
       </div>
 
@@ -182,10 +220,7 @@ export default function AdminMenu() {
               <input type="checkbox" checked={draft.available} onChange={(e) => changeField('available', e.target.checked)} />
               Available
             </label>
-            <label className={`checkbox${draft.popular ? ' checked' : ''}`}>
-              <input type="checkbox" checked={draft.popular} onChange={(e) => changeField('popular', e.target.checked)} />
-              Show as popular
-            </label>
+            {/* No "popular" tick box: popularity is counted from real order lines by the API. */}
             <label className={`checkbox${draft.todaySpecial ? ' checked' : ''}`}>
               <input type="checkbox" checked={draft.todaySpecial} onChange={(e) => changeField('todaySpecial', e.target.checked)} />
               Today&apos;s special
@@ -193,8 +228,8 @@ export default function AdminMenu() {
           </div>
 
           <div className="btn-row">
-            <button className="btn primary" type="submit">
-              {draft.id ? 'Save changes' : 'Create item'}
+            <button className="btn primary" type="submit" disabled={busy}>
+              {busy ? 'Saving…' : draft.id ? 'Save changes' : 'Create item'}
             </button>
             <button className="btn ghost" type="button" onClick={() => setEditing(false)}>
               Cancel
@@ -209,6 +244,15 @@ export default function AdminMenu() {
           <span className="small muted">Availability changes are reflected on the customer menu immediately.</span>
         </div>
 
+        <AsyncState
+          loading={menuLoading}
+          error={menuError}
+          onRetry={reloadMenu}
+          empty={results.length === 0}
+          loadingLabel="Loading the menu from the API…"
+          errorLabel="The menu could not be loaded."
+          emptyText="No menu item matches the filters."
+        >
         <div className="table-wrap">
           <table className="data">
             <thead>
@@ -228,7 +272,7 @@ export default function AdminMenu() {
                     <strong>{item.emoji} {item.name}</strong>
                     <div className="small muted">{item.description}</div>
                     <div className="small muted">
-                      {item.popular && '★ popular '}
+                      {Number(item.popularity) > 0 && `★ ${item.popularity} ordered `}
                       {item.todaySpecial && '· today special'}
                     </div>
                   </td>
@@ -244,7 +288,7 @@ export default function AdminMenu() {
                   <td>
                     {item.available ? <StatusBadge status="approved" label="yes" /> : <StatusBadge status="unavailable" label="no" />}
                     <div style={{ marginTop: 6 }}>
-                      <button className="btn small ghost" onClick={() => toggleAvailability(item.id)}>
+                      <button className="btn small ghost" onClick={() => handleAvailability(item)}>
                         {item.available ? 'Mark unavailable' : 'Mark available'}
                       </button>
                     </div>
@@ -257,14 +301,10 @@ export default function AdminMenu() {
                   </td>
                 </tr>
               ))}
-              {results.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="muted">No menu item matches the filters.</td>
-                </tr>
-              )}
             </tbody>
           </table>
         </div>
+        </AsyncState>
       </section>
     </div>
   );
