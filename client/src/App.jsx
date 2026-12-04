@@ -12,6 +12,7 @@ import AdminLayout from './components/AdminLayout';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import AdminMenu from './pages/admin/AdminMenu';
 import AdminOrders from './pages/admin/AdminOrders';
+import AdminFeedback from './pages/admin/AdminFeedback';
 import AdminReservations from './pages/admin/AdminReservations';
 import NotFound from './pages/NotFound';
 
@@ -38,6 +39,7 @@ export default function App() {
         <Route path="/admin/menu" element={<AdminMenu />} />
         <Route path="/admin/orders" element={<AdminOrders />} />
         <Route path="/admin/reservations" element={<AdminReservations />} />
+      <Route path="/admin/feedback" element={<AdminFeedback />} />
       </Route>
       <Route path="*" element={<NotFound />} />
     </Routes>

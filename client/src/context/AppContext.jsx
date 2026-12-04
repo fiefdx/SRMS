@@ -3,12 +3,8 @@ import { AppContext } from './appStore';
 import usePersistentState from '../hooks/usePersistentState';
 import api, { readToken, saveToken, UNAUTHORIZED_EVENT } from '../services/api';
 import { toAccount, toFeedback, toMenuItem, toMenuRequest, toOrder, toReservation } from '../services/adapters';
-import { TABLES } from '../data/menuData';
 // Reservations and the local review mirror still seed from localStorage; orders do not (they come from
 // the API), and neither does the menu. Both remaining seeds go away with their own integration step.
-// The review mirror is the last thing still seeded locally; it moves to GET /admin/feedback with the
-// admin screens.
-import { SEED_FEEDBACK } from '../data/seedData';
 import { calcTotals } from '../utils/helpers';
 
 /**
@@ -117,7 +113,6 @@ export function AppProvider({ children }) {
   const [reservationsAttempt, setReservationsAttempt] = useState(0);
   const [guestReservation, setGuestReservation] = usePersistentState('guestReservation', null);
 
-  const [feedback, setFeedback] = usePersistentState('feedback', SEED_FEEDBACK);
   /* ---------------------------------------------------------------- auth (API) */
 
   /**
@@ -582,8 +577,8 @@ export function AppProvider({ children }) {
    * order, or the reference route with the email as proof for a guest order. The API keeps one review per
    * order and leaves `sentiment` null - the admin AI pass fills that in.
    *
-   * `feedback` (localStorage) is still mirrored here because the admin dashboard has not moved to
-   * GET /admin/feedback yet; that changes in the admin-analytics step.
+   * Nothing is copied into localStorage: the admin reviews screen reads GET /api/admin/feedback, so a
+   * review written here is immediately visible there rather than living in two places.
    */
   const addFeedback = useCallback(
     async (order, entry) => {
@@ -599,10 +594,9 @@ export function AppProvider({ children }) {
         prev.map((existing) => (existing.id === order.id ? { ...existing, feedback: withOrder } : existing)),
       );
       if (guestOrder?.id === order.id) setGuestOrder({ ...guestOrder, feedback: withOrder });
-      setFeedback((prev) => [withOrder, ...prev]);
       return withOrder;
     },
-    [guestOrder, setFeedback, setGuestOrder, user],
+    [guestOrder, setGuestOrder, user],
   );
 
   /* ------------------------------------------------- customer-scoped selectors */
@@ -652,7 +646,6 @@ export function AppProvider({ children }) {
       myOrders,
       myReservations,
       guestSessionId,
-      feedback,
       user,
       authLoading,
       preferences,
@@ -661,7 +654,6 @@ export function AppProvider({ children }) {
       openAssistant,
       closeAssistant,
       toggleAssistant,
-      tables: TABLES,
       addToCart,
       removeFromCart,
       updateQuantity,
@@ -694,7 +686,7 @@ export function AppProvider({ children }) {
       orders, ordersLoading, ordersError, reloadOrders, guestOrder, findGuestOrder,
       reservations, reservationsLoading, reservationsError, reloadReservations, guestReservation,
       myOrders, myReservations,
-      guestSessionId, feedback, user, authLoading, preferences,
+      guestSessionId, user, authLoading, preferences,
       notifications, assistantOpen, openAssistant, closeAssistant, toggleAssistant,
       addToCart, removeFromCart, updateQuantity, clearCart, placeOrder,
       updateOrderStatus, cancelOrder, findAvailableTables, createReservation, updateReservation,
