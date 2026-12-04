@@ -762,7 +762,10 @@ table.data tr:last-child td { border-bottom: none; }
 /* ----------------------------------------------------------------- misc */
 .bar-chart {
   display: flex;
-  align-items: flex-end;
+  /* stretch, not flex-end: a bar's height is a percentage, and a percentage needs a parent with a
+     definite height. With flex-end each bar collapsed to its own content first, so every percentage
+     resolved against nothing and all bars drew the 4px minimum. */
+  align-items: stretch;
   gap: 0.5rem;
   height: 130px;
   margin-top: 0.75rem;
@@ -770,6 +773,7 @@ table.data tr:last-child td { border-bottom: none; }
 
 .bar {
   flex: 1;
+  height: 100%;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -781,6 +785,7 @@ table.data tr:last-child td { border-bottom: none; }
   background: linear-gradient(180deg, var(--accent) 0%, var(--accent-strong) 100%);
   border-radius: 6px 6px 3px 3px;
   min-height: 4px;
+  flex-shrink: 1;
 }
 
 .bar .label { font-size: 0.72rem; color: var(--muted); }
