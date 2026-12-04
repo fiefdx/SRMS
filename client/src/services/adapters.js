@@ -65,8 +65,9 @@ export function toOrder(order) {
     email: order.contact?.email ?? '',
     phone: order.contact?.phone ?? '',
     type: order.fulfilment,
-    address: details.address ?? '',
-    pickupTime: details.pickupTime ?? '',
+    // The API nests these under fulfilmentDetails with its own names.
+    address: details.deliveryAddress ?? details.address ?? '',
+    pickupTime: details.requestedTime ?? details.pickupTime ?? '',
     eventTime: details.eventTime ?? '',
     notes: order.notes ?? '',
     items: (order.items ?? []).map((line) => ({

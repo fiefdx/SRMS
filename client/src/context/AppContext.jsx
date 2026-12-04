@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppContext } from './appStore';
 import usePersistentState from '../hooks/usePersistentState';
 import api, { readToken, saveToken, UNAUTHORIZED_EVENT } from '../services/api';
-import { toAccount, toMenuItem, toMenuRequest } from '../services/adapters';
+import { toAccount, toFeedback, toMenuItem, toMenuRequest, toOrder } from '../services/adapters';
 import { TABLES } from '../data/menuData';
-import { SEED_ORDERS, SEED_RESERVATIONS, SEED_FEEDBACK } from '../data/seedData';
+// Reservations and the local review mirror still seed from localStorage; orders do not (they come from
+// the API), and neither does the menu. Both remaining seeds go away with their own integration step.
+import { SEED_RESERVATIONS, SEED_FEEDBACK } from '../data/seedData';
 import { calcTotals, makeId, nextNumber } from '../utils/helpers';
 
 /**
@@ -17,6 +19,13 @@ import { calcTotals, makeId, nextNumber } from '../utils/helpers';
  */
 
 /** Identifies a signed-out visitor so "My orders" only lists what this browser actually placed. */
+/** 'YYYY-MM-DD' in the browser's own calendar; the API wants a local date and time, not UTC. */
+function localDate() {
+  const now = new Date();
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 function newGuestSessionId() {
   const random = Math.random().toString(36).slice(2, 8);
   return `guest-${Date.now().toString(36)}-${random}`;
@@ -64,7 +73,19 @@ export function AppProvider({ children }) {
   const reloadMenu = useCallback(() => setMenuAttempt((n) => n + 1), []);
 
   const [cart, setCart] = usePersistentState('cart', []);
-  const [orders, setOrders] = usePersistentState('orders', SEED_ORDERS);
+  /* --------------------------------------------------------------- orders (API) */
+
+  /**
+   * Order history comes from the API: GET /orders already returns the right rows for the token it was
+   * given - the account's own for a customer, everything for an administrator. A guest has no list
+   * endpoint (there is nothing to scope it by), so the last order this browser placed or looked up is
+   * kept locally and is reachable with the reference + email the API prints on the receipt.
+   */
+  const [orders, setOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState(null);
+  const [ordersAttempt, setOrdersAttempt] = useState(0);
+  const [guestOrder, setGuestOrder] = usePersistentState('guestOrder', null);
   const [reservations, setReservations] = usePersistentState('reservations', SEED_RESERVATIONS);
   const [feedback, setFeedback] = usePersistentState('feedback', SEED_FEEDBACK);
   /* ---------------------------------------------------------------- auth (API) */
@@ -204,48 +225,109 @@ export function AppProvider({ children }) {
   const cartCount = useMemo(() => cart.reduce((sum, line) => sum + line.quantity, 0), [cart]);
   const cartTotals = useMemo(() => calcTotals(cart, 'delivery'), [cart]);
 
-  /* ----------------------------------------------------------------- orders */
+  /* --------------------------------------------------------------- orders */
 
+  useEffect(() => {
+    if (!user) {
+      setOrders([]);
+      return undefined;
+    }
+    const controller = new AbortController();
+    let active = true;
+    setOrdersLoading(true);
+    api
+      .get('/orders', { query: { limit: 50 }, signal: controller.signal })
+      .then((payload) => {
+        if (!active) return;
+        setOrders((payload.orders ?? []).map(toOrder));
+        setOrdersError(null);
+      })
+      .catch((error) => {
+        if (!active || error.name === 'AbortError') return;
+        setOrdersError(error);
+      })
+      .finally(() => {
+        if (active) setOrdersLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [user, ordersAttempt]);
+
+  const reloadOrders = useCallback(() => setOrdersAttempt((n) => n + 1), []);
+
+  /**
+   * The basket is sent as dish ids and quantities only. Subtotal, delivery fee, tax and total are
+   * calculated by the API from the menu prices of that moment, so a tampered cart in devtools cannot
+   * change what anybody pays (and an outdated local price is corrected here rather than argued about).
+   */
   const placeOrder = useCallback(
-    (checkoutForm) => {
-      const totals = calcTotals(cart, checkoutForm.type);
-      const order = {
-        id: makeId('ORD', nextNumber(orders, 'ORD')),
-        customerName: checkoutForm.name,
-        email: checkoutForm.email,
-        phone: checkoutForm.phone,
-        type: checkoutForm.type,
-        address: checkoutForm.type === 'delivery' ? checkoutForm.address : '',
-        pickupTime: checkoutForm.type === 'pickup' ? checkoutForm.pickupTime : '',
-        notes: checkoutForm.notes,
-        items: cart,
-        ...totals,
-        status: 'pending',
-        createdAt: new Date().toISOString(),
-        placedBy: user?.id ?? guestSessionId,
+    async (checkoutForm) => {
+      const notes = checkoutForm.notes?.trim();
+      const payload = {
+        fulfilment: checkoutForm.type === 'pickup' ? 'pickup' : 'delivery',
+        items: cart.map((line) => ({ menuItemId: line.id, quantity: line.quantity })),
+        // A signed-in customer needs no contact block: the API fills it from the account.
+        ...(user
+          ? {}
+          : { contact: { name: checkoutForm.name.trim(), email: checkoutForm.email.trim(), phone: checkoutForm.phone.trim() } }),
+        ...(checkoutForm.type === 'delivery' ? { deliveryAddress: checkoutForm.address.trim() } : {}),
+        ...(checkoutForm.type === 'pickup' && checkoutForm.pickupTime
+          ? { requestedTime: `${localDate()} ${checkoutForm.pickupTime}` }
+          : {}),
+        ...(notes ? { notes } : {}),
       };
-      setOrders((prev) => [order, ...prev]);
+
+      const result = await api.post('/orders', payload);
+      const order = toOrder(result.order);
       setCart([]);
+      if (user) setOrders((prev) => [order, ...prev]);
+      else setGuestOrder(order);
       return order;
     },
-    [cart, orders, setOrders, setCart, user, guestSessionId],
+    [cart, setCart, setGuestOrder, user],
   );
 
-  const updateOrderStatus = useCallback(
-    (id, status) => {
-      setOrders((prev) => prev.map((order) => (order.id === id ? { ...order, status } : order)));
+  /** Guest lookup: the printed reference plus the email the order was placed with. */
+  const findGuestOrder = useCallback(
+    async (reference, email) => {
+      const payload = await api.get(`/orders/reference/${encodeURIComponent(String(reference).trim())}`, {
+        query: { email: email.trim() },
+      });
+      const order = toOrder(payload.order);
+      setGuestOrder(order);
+      return order;
     },
-    [setOrders],
+    [setGuestOrder],
   );
 
+  /**
+   * Account orders are cancelled by id; a guest order is cancelled through the reference route with the
+   * email as proof of ownership. The API owns the rule about when cancelling is still possible, so this
+   * function does not pre-check it - it surfaces whatever the server answers.
+   */
   const cancelOrder = useCallback(
-    (id) => {
-      setOrders((prev) =>
-        prev.map((order) => (order.id === id ? { ...order, status: 'cancelled' } : order)),
-      );
+    async (order) => {
+      const isGuestOrder = order.userId === null && !user;
+      const result = isGuestOrder
+        ? await api.patch(`/orders/reference/${order.reference}/status`, { email: order.email })
+        : await api.patch(`/orders/${order.id}/status`, { status: 'cancelled' });
+      const updated = toOrder(result.order);
+      setOrders((prev) => prev.map((existing) => (existing.id === updated.id ? updated : existing)));
+      if (guestOrder?.id === updated.id) setGuestOrder(updated);
+      return updated;
     },
-    [setOrders],
+    [guestOrder, setGuestOrder, user],
   );
+
+  /** Admin-only status change (pending -> preparing -> ready -> delivered). */
+  const updateOrderStatus = useCallback(async (id, status) => {
+    const result = await api.patch(`/orders/${id}/status`, { status });
+    const updated = toOrder(result.order);
+    setOrders((prev) => prev.map((existing) => (existing.id === updated.id ? updated : existing)));
+    return updated;
+  }, []);
 
   /* ---------------------------------------------------------- reservations */
 
@@ -413,16 +495,34 @@ export function AppProvider({ children }) {
     [setPreferences],
   );
 
-  /* --------------------------------------------------------------- feedback */
+  /* ----------------------------------------------------------- feedback (API) */
 
+  /**
+   * A review belongs to an order, so it is posted to that order: /orders/:id/feedback for an account
+   * order, or the reference route with the email as proof for a guest order. The API keeps one review per
+   * order and leaves `sentiment` null - the admin AI pass fills that in.
+   *
+   * `feedback` (localStorage) is still mirrored here because the admin dashboard has not moved to
+   * GET /admin/feedback yet; that changes in the admin-analytics step.
+   */
   const addFeedback = useCallback(
-    (entry) => {
-      setFeedback((prev) => [
-        { ...entry, id: `fb-${Date.now()}`, createdAt: new Date().toISOString() },
-        ...prev,
-      ]);
+    async (order, entry) => {
+      const body = { rating: Number(entry.rating), comment: entry.comment };
+      const isGuestOrder = order.userId === null && !user;
+      const payload = isGuestOrder
+        ? await api.post(`/orders/reference/${order.reference}/feedback`, { ...body, email: order.email })
+        : await api.post(`/orders/${order.id}/feedback`, body);
+
+      const saved = toFeedback({ ...payload.feedback, orderReference: order.reference });
+      const withOrder = { ...saved, orderId: order.id };
+      setOrders((prev) =>
+        prev.map((existing) => (existing.id === order.id ? { ...existing, feedback: withOrder } : existing)),
+      );
+      if (guestOrder?.id === order.id) setGuestOrder({ ...guestOrder, feedback: withOrder });
+      setFeedback((prev) => [withOrder, ...prev]);
+      return withOrder;
     },
-    [setFeedback],
+    [guestOrder, setFeedback, setGuestOrder, user],
   );
 
   /* ------------------------------------------------- customer-scoped selectors */
@@ -432,12 +532,14 @@ export function AppProvider({ children }) {
    * created by this browser session, so "My orders" never shows somebody else's history. The admin
    * pages keep using the full collections.
    */
+  /**
+   * The API already scopes GET /orders to the token, so a signed-in customer's list needs no filtering
+   * here at all - which is the point: the scoping is not something the browser gets to decide.
+   * A guest sees the one order this browser placed or looked up.
+   */
   const myOrders = useMemo(
-    () =>
-      user
-        ? orders.filter((o) => o.placedBy === user.id || o.email === user.email)
-        : orders.filter((o) => o.placedBy === guestSessionId),
-    [orders, user, guestSessionId],
+    () => (user ? orders : guestOrder ? [guestOrder] : []),
+    [orders, user, guestOrder],
   );
 
   const myReservations = useMemo(
@@ -459,6 +561,11 @@ export function AppProvider({ children }) {
       cartCount,
       cartTotals,
       orders,
+      ordersLoading,
+      ordersError,
+      reloadOrders,
+      guestOrder,
+      findGuestOrder,
       reservations,
       myOrders,
       myReservations,
@@ -499,7 +606,9 @@ export function AppProvider({ children }) {
     }),
     [
       menuItems, menuLoading, menuError, reloadMenu, favouriteIds,
-      cart, cartCount, cartTotals, orders, reservations, myOrders, myReservations,
+      cart, cartCount, cartTotals,
+      orders, ordersLoading, ordersError, reloadOrders, guestOrder, findGuestOrder,
+      reservations, myOrders, myReservations,
       guestSessionId, feedback, user, authLoading, preferences,
       notifications, assistantOpen, openAssistant, closeAssistant, toggleAssistant,
       addToCart, removeFromCart, updateQuantity, clearCart, placeOrder,
