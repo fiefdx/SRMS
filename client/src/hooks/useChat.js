@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-const THINKING_MS = 650;
-
 let counter = 0;
 const nextId = () => `msg-${Date.now()}-${counter++}`;
 
 /**
  * Chat state machine: user message → "typing…" placeholder → assistant reply.
- * All timeouts are tracked in a ref and cleared on unmount, so navigating away cannot update
- * state on an unmounted component.
+ *
+ * `resolve(question, context)` may be async — it is the call to POST /api/ai/ask — and the typing
+ * placeholder stays up until it settles. There is no artificial 650 ms delay any more: that existed to
+ * make a local, instant answer feel like it was doing something. A real round trip needs no theatre, and
+ * a spinner that lies about latency is worse than none.
+ *
+ * A rejected `resolve` becomes an assistant message carrying the server's own sentence, so a failed
+ * question still shows up in the transcript instead of silently doing nothing.
  *
  * `intro` may be a string or a { text, options } object; options are rendered inside the transcript
  * as clickable questions.
@@ -31,7 +35,7 @@ export default function useChat({ intro, resolve }) {
   }, []);
 
   const send = useCallback(
-    (question, context) => {
+    async (question, context) => {
       const trimmed = question.trim();
       if (!trimmed || pending) return;
 
@@ -42,16 +46,27 @@ export default function useChat({ intro, resolve }) {
       ]);
       setPending(true);
 
-      const timer = window.setTimeout(() => {
-        const answer = resolve(trimmed, context);
+      try {
+        const answer = await resolve(trimmed, context);
         setMessages((prev) => [
           ...prev.filter((message) => message.role !== 'typing'),
           { id: nextId(), role: 'assistant', ...answer },
         ]);
+      } catch (failure) {
+        setMessages((prev) => [
+          ...prev.filter((message) => message.role !== 'typing'),
+          {
+            id: nextId(),
+            role: 'assistant',
+            text: failure.offline
+              ? 'The assistant cannot reach the server right now, so it cannot answer reliably. Start the API (npm run dev in server/) and ask again.'
+              : failure.message || 'The assistant could not answer that.',
+            failed: true,
+          },
+        ]);
+      } finally {
         setPending(false);
-      }, THINKING_MS);
-
-      timers.current.push(timer);
+      }
     },
     [pending, resolve],
   );

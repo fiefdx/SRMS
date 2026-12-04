@@ -99,7 +99,7 @@ function unresolved(text) {
  * @param question free text from the customer
  * @param actor    the signed-in account, or null for a guest
  */
-export async function answerQuestion(question, actor = null, uri) {
+export async function answerQuestion(question, actor = null, uri, preferences = {}) {
   const text = String(question ?? '').trim().toLowerCase();
   if (!text) return unresolved('Please ask a question about the menu, an order or a booking.');
 
@@ -152,6 +152,37 @@ export async function answerQuestion(question, actor = null, uri) {
     }
 
     case 'recommend': {
+      /*
+       * A saved dietary preference is an input to the question, not a filter applied afterwards: "what do
+       * you recommend?" from a vegan customer must not answer with a steak. The popularity ranking still
+       * decides, but only among the dishes this customer can actually eat.
+       */
+      const savedDiet = detectDiet(text) ? null : preferences?.dietary?.[0] ?? null;
+      if (savedDiet) {
+        const [candidates, popular] = await Promise.all([
+          dishesMatching({ dietary: savedDiet, limit: 25 }, uri),
+          popularItems({ limit: 25, days: 365 }, uri),
+        ]);
+        const ranked = candidates
+          .map((dish) => ({ ...dish, ordered: popular.find((item) => item.name === dish.name)?.quantity ?? 0 }))
+          .sort((a, b) => b.ordered - a.ordered || a.price - b.price)[0];
+        if (ranked) {
+          return {
+            text: `You have ${savedDiet} marked as your preference, so: ${ranked.name} at ${money(ranked.price)}${
+              ranked.ordered ? ` (${ranked.ordered} ordered recently)` : ''
+            }.`,
+            intent: 'recommend',
+            sources: ['menu_items', 'order_items'],
+            usedPreference: savedDiet,
+          };
+        }
+        return {
+          text: `I could not find a ${savedDiet} dish to recommend from the current menu - tell me more about what you like and I will look again.`,
+          intent: 'recommend',
+          sources: ['menu_items'],
+        };
+      }
+
       const popular = await popularItems({ limit: 1, days: 365 }, uri);
       if (popular.length === 0) {
         const fallback = await dishesMatching({ limit: 1 }, uri);
@@ -161,11 +192,18 @@ export async function answerQuestion(question, actor = null, uri) {
     }
 
     case 'dietary': {
-      const diet = detectDiet(text);
+      /* No diet named in the question but one saved on the account: answer about the saved one. */
+      const diet = detectDiet(text) ?? preferences?.dietary?.[0] ?? null;
       if (!diet) return unresolved('Tell me which diet you need — vegetarian, vegan, gluten-free, dairy-free or nut-free.');
       const dishes = await dishesMatching({ dietary: diet, limit: 4 }, uri);
       if (dishes.length === 0) return unresolved(`I cannot find a ${diet} dish on the menu right now.`);
-      return { text: `Yes. Our ${diet} dishes include ${listOfDishes(dishes)}.`, intent: 'dietary', sources: ['menu_items'] };
+      const fromPreference = !detectDiet(text);
+      return {
+        text: `${fromPreference ? `You have ${diet} saved as your preference. ` : ''}Our ${diet} dishes include ${listOfDishes(dishes)}.`,
+        intent: 'dietary',
+        sources: ['menu_items'],
+        ...(fromPreference ? { usedPreference: diet } : {}),
+      };
     }
 
     case 'price': {

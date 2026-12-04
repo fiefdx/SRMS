@@ -2,16 +2,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../hooks/useApp';
 import useChat from '../hooks/useChat';
 import ChatBubble from './ChatBubble';
+import api from '../services/api';
 import { askAssistant, assistantIntro } from '../services/aiAssistant';
 import { RESTAURANT_INFO } from '../data/aiKnowledgeBase';
 
 /**
  * Pop-up assistant window (no separate page): a fixed panel above the floating chat button.
  *
- * Simulated locally for Assignment 1 (option 2 of the brief) — the engine combines the scripted
- * knowledge base with rule intents that read the live menu, the customer's order history and the
- * saved dietary preferences. In the final project the same call moves behind an AI service endpoint
- * on our Express backend, without changing this panel.
+ * Answers come from POST /api/ai/ask, which reads the live menu, order and booking tables. The panel
+ * itself is unchanged from Assignment 1 - only where the answer comes from moved.
+ *
+ * Two things travel with the question: nothing else. The customer's saved dietary preference goes along as
+ * `preferences`, because "what do you recommend?" has to be filtered by what this person eats; the server
+ * still decides everything else, and an order reference in a question is only answered for its owner.
+ *
+ * If the API cannot be reached at all, the page falls back to the Assignment 1 rule engine and the bubble
+ * says plainly that this answer did not come from the database.
  */
 export default function ChatPanel({ onClose }) {
   const { myOrders, menuItems, preferences } = useApp();
@@ -19,7 +25,31 @@ export default function ChatPanel({ onClose }) {
   const logRef = useRef(null);
   const inputRef = useRef(null);
 
-  const resolve = useCallback((text, context) => askAssistant(text, context), []);
+  const resolve = useCallback(async (text, context) => {
+    const dietary = context?.preferences?.dietary ?? [];
+    try {
+      const answer = await api.post('/ai/ask', {
+        question: text,
+        ...(dietary.length > 0 ? { preferences: { dietary } } : {}),
+      });
+      return {
+        text: answer.text,
+        options: answer.suggestedQuestions ?? [],
+        intent: answer.intent,
+        // Which tables the answer was read from - shown under the bubble, because "trust me" is not a source.
+        source: (answer.sources ?? []).join(', '),
+      };
+    } catch (error) {
+      if (!error.offline) throw error;
+      // Offline path: the old local engine, labelled as such rather than passed off as the real thing.
+      const local = askAssistant(text, context);
+      return {
+        ...local,
+        source: 'local fallback (API unreachable)',
+        degraded: 'Answered by the rules built into the page because the API could not be reached.',
+      };
+    }
+  }, []);
   const intro = useMemo(() => assistantIntro(), []);
   const { messages, pending, send, reset } = useChat({ intro, resolve });
 
@@ -55,7 +85,9 @@ export default function ChatPanel({ onClose }) {
         </div>
       </div>
 
-      <p className="chat-panel-sub small muted">Live menu, your orders, your preferences · simulated locally.</p>
+      <p className="chat-panel-sub small muted">
+        Answers read the live menu, your orders and your saved preferences through the API.
+      </p>
 
       <div className="chat-log" ref={logRef}>
         {messages.map((message) => (
