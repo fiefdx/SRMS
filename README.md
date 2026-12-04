@@ -2,9 +2,11 @@
 
 Course: SODV2201 Final Project
 
-**Current phase: Assignment 2 — Node.js + Express backend** (`server/`). Assignment 1 (React
-frontend, `client/`) is complete; the fullstack integration (frontend calling the API) is the next
-phase in this same repository.
+**Status: complete.** Assignment 1 (React front end, `client/`) and Assignment 2 (Express + MySQL API,
+`server/`) are both finished, and the front end now runs on the API: every screen reads and writes
+MySQL through REST calls rather than `localStorage`. [docs/FINAL_PROJECT.md](docs/FINAL_PROJECT.md)
+describes the integration: what moved, what deliberately stayed in the browser, and how each piece is
+verified.
 
 ## Assignment 1 — what is implemented
 
@@ -17,8 +19,10 @@ Customer side
 - Order history with live status updates (`pending → preparing → ready → delivered`).
 - Table reservations and special-event bookings (birthday party / corporate gathering) with
   double-booking prevention and confirmation notifications.
-- AI Menu Assistant chat (`simulated locally`, as allowed by the brief) that answers questions about
-  specials, dietary options, popularity, ingredients, prices and the customer's previous order.
+- AI Menu Assistant chat answering questions about specials, dietary options, popularity, ingredients,
+  prices and the customer's previous order. It was simulated locally in Assignment 1; it now runs on
+  `POST /api/ai/ask`, which reads the live database, and falls back to the local engine only when the API
+  is unreachable — saying so in the bubble when it does.
 - Optional customer account: sign in to save preferences and view order history.
 
 Admin side
@@ -30,22 +34,32 @@ Admin side
 
 ## Run and verify
 
+The front end needs the API running. Two terminals:
+
 ```bash
-cd client
+cd server                       # 1. the backend
 npm install
-npm run dev       # http://localhost:5173
-npm run lint      # oxlint (clean)
-npm run check:ai  # verifies the AI question/response pairs required by the brief
-npm run build     # production build to client/dist
-npm run preview   # serve the production build
+cp .env.example .env            # MYSQL_URI + JWT_SECRET
+npm run db:reset                # schema + demo menu, users, orders, reservations, feedback
+npm run dev                     # http://localhost:4000
 ```
 
-Admin demo access: open `/account` and tick **Sign in as administrator** (or sign in with
-`admin@srms.dev`). The admin dashboard has a **Restore demo data** button to reset the app before a
-recording.
+```bash
+cd client                       # 2. the front end
+npm install
+npm run dev                     # http://localhost:5173 (proxies /api to :4000)
+npm run lint                    # oxlint (clean)
+npm run check:ai                # the AI question/response pairs required by the brief
+npm run build                   # production build to client/dist
+npm run preview                 # serve the production build
+```
 
-Data is kept in `localStorage` during Assignment 1; clear the site storage to remove the demo
-account as well.
+Sign in from `/account` with `demo@srms.dev` (customer) or `admin@srms.dev` (admin) — password
+`demo1234` for every seeded account. To put the demo data back before a recording, run `npm run db:reset`
+in `server/`: the pages reload from the API, so there is nothing left to reset in the browser.
+
+Only the cart, the dietary preference and a guest's own order/booking receipts stay in `localStorage`; the
+server re-prices the cart at checkout and ignores any total the browser sends.
 
 ## Backend (Assignment 2)
 
@@ -56,16 +70,16 @@ cp .env.example .env   # JWT_SECRET + MYSQL_URI
 npm run migrate        # create the MySQL schema
 npm run seed           # demo menu, users, orders, reservations, feedback
 npm run dev            # http://localhost:4000
-npm test               # node:test + supertest: auth, users, pricing rules and MySQL design tests
+npm test               # node:test + supertest — 112 tests
+npm run verify:brief   # 91 requirement checks against the running API plus direct SQL
 npm run lint           # oxlint
 ```
 
-`GET /api` lists the endpoints, `GET /api/health` is the service probe and `GET /api/health/db` the
-database readiness probe. Seeded demo accounts: `admin@srms.dev` (admin), `demo@srms.dev`,
-`ana@example.com` (password `demo1234`). Implemented so far: the MySQL data layer, JWT authentication,
-role-based authorization and user management; menu, order, reservation, event and AI endpoints follow.
-See [server/README.md](server/README.md) for the layered structure (routes → controllers → services →
-data), the MySQL schema and the single JSON error shape used by every route.
+`GET /api` lists the endpoints, `GET /api/health` is the service probe, `GET /api/health/db` the database
+readiness probe and `GET /api/restaurant` publishes the rules a form must respect (opening hours, maximum
+party size, status flow, tax rate, delivery fee). See [server/README.md](server/README.md) for the layered
+structure (routes → validation → controller → service → MySQL), the schema and the single JSON error shape
+used by every route.
 
 ## Repository layout
 
@@ -73,15 +87,16 @@ data), the MySQL schema and the single JSON error shape used by every route.
 client/                 React + Vite frontend (Assignment 1)
   src/data              menu, tables, opening hours, seed records, AI knowledge base
   src/context           single app store (cart, orders, reservations, feedback, user, toasts)
-  src/hooks             usePersistentState, useMenuFilters, useChat
-  src/services          simulated AI assistant engine
+  src/hooks             useApi, usePersistentState, useMenuFilters, useChat
+  src/services          api.js (the only fetch in the app), adapters, offline AI fallback engine
   src/utils             money/total/date/validation helpers + admin analytics
   src/components        reusable prop-driven components
   src/pages             customer pages + admin/ dashboard pages
   scripts/              checkAssistant.mjs (npm run check:ai)
 docs/ASSIGNMENT1.md     brief-to-code map for the customer and admin use cases, run/verify steps
 docs/ASSIGNMENT2.md     backend architecture, data model, security, validation, tests, demo script
-docs/postman/           Postman collections: 34-request demo (14-request core walkthrough) + 83-request full
+docs/FINAL_PROJECT.md   the integration: state ownership, endpoints per screen, failure handling, checks
+docs/postman/           Postman collections: 35-request demo + 87-request full, both re-runnable
 server/                 Node.js + Express backend (Assignment 2) — see server/README.md
 ```
 
@@ -89,10 +104,11 @@ server/                 Node.js + Express backend (Assignment 2) — see server/
 
 React 19, Vite, React Router 7, plain CSS (design tokens in `client/src/index.css`). No UI library.
 Backend: Node.js 20+, Express 5, MySQL (mysql2), zod validation, bcrypt password hashing, JWT sessions,
-`node:test` + supertest. The frontend still reads `localStorage` until the integration phase switches
-`usePersistentState` to REST calls.
+`node:test` + supertest. No ORM and no frontend data library: the SQL is written where it is needed and
+the state is plain React.
 
-See [docs/ASSIGNMENT1.md](docs/ASSIGNMENT1.md) for the full mapping between the frontend brief and the code,
-and [docs/ASSIGNMENT2.md](docs/ASSIGNMENT2.md) for the backend: how a request travels through
-routes → validation → controller → service → MySQL, the data model, the role rules, the 104 tests and the
-Postman walkthrough.
+See [docs/ASSIGNMENT1.md](docs/ASSIGNMENT1.md) for the mapping between the frontend brief and the code,
+[docs/ASSIGNMENT2.md](docs/ASSIGNMENT2.md) for the backend — how a request travels through routes →
+validation → controller → service → MySQL, the data model, the role rules and the 112 tests — and
+[docs/FINAL_PROJECT.md](docs/FINAL_PROJECT.md) for how the two halves are joined and what each screen
+calls.
