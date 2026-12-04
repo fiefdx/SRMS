@@ -299,6 +299,78 @@ test('order management', options, async (t) => {
     const onCancelled = await request(app).post(`/api/orders/${cancelledOrder.id}/feedback`).set('Authorization', `Bearer ${adminToken}`).send({ rating: 3, comment: 'Never arrived.' });
     assert.equal(onCancelled.status, 409);
   });
+
+  await t.test('an order answer carries its own review', async () => {
+    const placed = await placeOrder({ fulfilment: 'pickup', items: [{ menuItemId: coffee.id, quantity: 2 }] }, customerToken);
+    const { id, reference } = placed.body.order;
+    assert.equal(placed.body.order.feedback, null, 'a fresh order has no review');
+
+    for (const status of ['preparing', 'ready', 'delivered']) {
+      await request(app).patch(`/api/orders/${id}/status`).set('Authorization', `Bearer ${adminToken}`).send({ status });
+    }
+    const review = await request(app)
+      .post(`/api/orders/${id}/feedback`)
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ rating: 5, comment: 'Two coffees, both perfect.' });
+    assert.equal(review.status, 201);
+
+    const read = await request(app).get(`/api/orders/${id}`).set('Authorization', `Bearer ${customerToken}`);
+    assert.equal(read.status, 200);
+    assert.equal(read.body.order.feedback.rating, 5, 'the page can show the review without a second request');
+    assert.equal(read.body.order.feedback.comment, 'Two coffees, both perfect.');
+
+    const list = await request(app).get('/api/orders').set('Authorization', `Bearer ${customerToken}`);
+    const listed = list.body.orders.find((order) => order.reference === reference);
+    assert.equal(listed?.feedback?.rating, 5, 'the list carries it too, loaded in one query rather than N');
+  });
+
+  await t.test('a guest can cancel or review with the reference plus the email', async () => {
+    const contact = { name: 'Guest Carol', email: `carol${Date.now()}@example.com`, phone: '+44 20 7946 0000' };
+    const placed = await placeOrder({
+      fulfilment: 'delivery',
+      deliveryAddress: '12 Harbour Road',
+      contact,
+      items: [{ menuItemId: pizza.id, quantity: 1 }],
+    });
+    assert.equal(placed.status, 201);
+    const reference = placed.body.order.reference;
+
+    const wrongEmail = await request(app).patch(`/api/orders/reference/${reference}/status`).send({ email: 'nobody@example.com' });
+    assert.equal(wrongEmail.status, 403, 'the right reference with the wrong email proves nothing');
+
+    const statusInBody = await request(app).patch(`/api/orders/reference/${reference}/status`).send({ email: contact.email, status: 'delivered' });
+    assert.equal(statusInBody.status, 422, 'a guest cannot push the kitchen flow: status is not a guest field');
+
+    const cancelled = await request(app).patch(`/api/orders/reference/${reference}/status`).send({ email: contact.email });
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.body.order.status, 'cancelled');
+
+    const again = await request(app).patch(`/api/orders/reference/${reference}/status`).send({ email: contact.email });
+    assert.equal(again.status, 409, 'a cancelled order cannot be cancelled twice');
+
+    const second = await placeOrder({ fulfilment: 'pickup', contact, items: [{ menuItemId: coffee.id, quantity: 1 }] });
+    const reviewReference = second.body.order.reference;
+
+    const tooShort = await request(app)
+      .post(`/api/orders/reference/${reviewReference}/feedback`)
+      .send({ email: contact.email, rating: 4, comment: 'ok' });
+    assert.equal(tooShort.status, 422, 'the same comment rules apply as for an account holder');
+
+    const guestReview = await request(app)
+      .post(`/api/orders/reference/${reviewReference}/feedback`)
+      .send({ email: contact.email, rating: 4, comment: 'Coffee was lovely, thank you.' });
+    assert.equal(guestReview.status, 201);
+    assert.equal(guestReview.body.feedback.sentiment, null, 'still labelled by the AI pass, not here');
+
+    const readBack = await request(app).get(`/api/orders/reference/${reviewReference}?email=${contact.email}`);
+    assert.equal(readBack.body.order.feedback.rating, 4, 'the guest can read back the review they left');
+
+    // An order that belongs to an account is never released by an email match alone.
+    const mine = await placeOrder({ fulfilment: 'pickup', items: [{ menuItemId: coffee.id, quantity: 1 }] }, customerToken);
+    const emailOfMine = (await request(app).get('/api/auth/me').set('Authorization', `Bearer ${customerToken}`)).body.user.email;
+    const tried = await request(app).patch(`/api/orders/reference/${mine.body.order.reference}/status`).send({ email: emailOfMine });
+    assert.equal(tried.status, 403, 'an account order needs the token, not the email');
+  });
 });
 
 after(async () => {

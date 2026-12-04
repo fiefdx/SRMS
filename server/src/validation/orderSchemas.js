@@ -89,12 +89,32 @@ export const listOrdersQuerySchema = z
   .strict();
 
 /** Guest lookup: the reference plus the email the order was placed with. */
+const guestEmail = z
+  .string()
+  .trim()
+  .email('Enter the email the order was placed with')
+  .transform((email) => email.toLowerCase());
+
 export const guestLookupQuerySchema = z
   .object({
-    email: z
-      .string()
-      .trim()
-      .email('Enter the email the order was placed with')
-      .transform((email) => email.toLowerCase()),
+    email: guestEmail,
+  })
+  .strict();
+
+/**
+ * A guest acting on their own order. The status is deliberately NOT part of the body: this route can
+ * only cancel, so a caller cannot drive an order through the kitchen flow without an admin token.
+ */
+export const guestCancelSchema = z
+  .object({
+    email: guestEmail,
+  })
+  .strict();
+
+export const guestFeedbackSchema = z
+  .object({
+    email: guestEmail,
+    rating: z.coerce.number().int().min(1, 'Rate from 1 to 5').max(5, 'Rate from 1 to 5'),
+    comment: z.string().trim().min(3, 'Tell us what you thought').max(500),
   })
   .strict();

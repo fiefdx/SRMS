@@ -18,13 +18,16 @@ import {
 } from '../validation/orderSchemas.js';
 import {
   browseOrders,
+  cancelGuestOrder,
   changeOrderItems,
   changeOrderState,
   placeOrder,
   readOrder,
   readOrderByReference,
+  reviewGuestOrder,
   reviewOrder,
 } from '../controllers/orderController.js';
+import { guestCancelSchema, guestFeedbackSchema } from '../validation/orderSchemas.js';
 
 const router = Router();
 
@@ -36,6 +39,27 @@ router.get(
   validate(orderReferenceParamSchema, 'params'),
   validate(guestLookupQuerySchema, 'query'),
   asyncHandler(readOrderByReference),
+);
+
+/*
+ * Guest actions on their own order, keyed by the printed reference. Declared before the /:orderId
+ * routes so "reference" is never read as an id, and deliberately narrower than the admin routes:
+ * a guest can cancel a pending order and review it, nothing else.
+ */
+router.patch(
+  '/reference/:reference/status',
+  optionalAuthenticate,
+  validate(orderReferenceParamSchema, 'params'),
+  validate(guestCancelSchema),
+  asyncHandler(cancelGuestOrder),
+);
+
+router.post(
+  '/reference/:reference/feedback',
+  optionalAuthenticate,
+  validate(orderReferenceParamSchema, 'params'),
+  validate(guestFeedbackSchema),
+  asyncHandler(reviewGuestOrder),
 );
 
 router.get('/', authenticate, validate(listOrdersQuerySchema, 'query'), asyncHandler(browseOrders));
