@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppContext } from './appStore';
 import usePersistentState from '../hooks/usePersistentState';
 import api, { readToken, saveToken, UNAUTHORIZED_EVENT } from '../services/api';
-import { toAccount } from '../services/adapters';
-import { MENU_ITEMS, TABLES } from '../data/menuData';
+import { toAccount, toMenuItem, toMenuRequest } from '../services/adapters';
+import { TABLES } from '../data/menuData';
 import { SEED_ORDERS, SEED_RESERVATIONS, SEED_FEEDBACK } from '../data/seedData';
 import { calcTotals, makeId, nextNumber } from '../utils/helpers';
 
@@ -23,7 +23,46 @@ function newGuestSessionId() {
 }
 
 export function AppProvider({ children }) {
-  const [menuItems, setMenuItems] = usePersistentState('menuItems', MENU_ITEMS);
+  /* ---------------------------------------------------------------- menu (API) */
+
+  /**
+   * The menu is read from the API rather than from localStorage: an administrator's change has to be
+   * visible to the next customer, and the prices that reach the checkout must be the server's prices.
+   * This copy is unfiltered because the home page, the admin screens and the assistant all need it; the
+   * menu page asks the server for its own filtered page (see pages/Menu.jsx).
+   */
+  const [menuItems, setMenuItems] = useState([]);
+  const [menuLoading, setMenuLoading] = useState(true);
+  const [menuError, setMenuError] = useState(null);
+  const [menuAttempt, setMenuAttempt] = useState(0);
+
+  // One read per mount (and per reloadMenu call): the full menu, sorted by category for the admin list.
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    setMenuLoading(true);
+    api
+      .get('/menu', { query: { limit: 100, sort: 'category' }, signal: controller.signal })
+      .then((payload) => {
+        if (!active) return;
+        setMenuItems((payload.items ?? []).map(toMenuItem));
+        setMenuError(null);
+      })
+      .catch((error) => {
+        if (!active || error.name === 'AbortError') return;
+        setMenuError(error);
+      })
+      .finally(() => {
+        if (active) setMenuLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [menuAttempt]);
+
+  const reloadMenu = useCallback(() => setMenuAttempt((n) => n + 1), []);
+
   const [cart, setCart] = usePersistentState('cart', []);
   const [orders, setOrders] = usePersistentState('orders', SEED_ORDERS);
   const [reservations, setReservations] = usePersistentState('reservations', SEED_RESERVATIONS);
@@ -38,10 +77,31 @@ export function AppProvider({ children }) {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(() => Boolean(readToken()));
 
-  const [preferences, setPreferences] = usePersistentState('preferences', {
-    favouriteIds: [],
-    dietary: [],
-  });
+  // Dietary preferences are a browser-level UX setting; favourites are stored on the account (API).
+  const [preferences, setPreferences] = usePersistentState('preferences', { dietary: [] });
+
+  /* ------------------------------------------------------------- favourites (API) */
+
+  const [favouriteIds, setFavouriteIds] = useState([]);
+
+  useEffect(() => {
+    if (!user) {
+      setFavouriteIds([]);
+      return undefined;
+    }
+    let active = true;
+    api
+      .get('/users/me/favourites')
+      .then((payload) => {
+        if (active) setFavouriteIds((payload.favourites ?? []).map((item) => item.id));
+      })
+      .catch(() => {
+        /* a failed favourites read is not worth an error screen; the stars just stay off */
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
   // Toast notifications are intentionally ephemeral, so they use plain useState.
   const [notifications, setNotifications] = useState([]);
 
@@ -248,55 +308,50 @@ export function AppProvider({ children }) {
     [setReservations],
   );
 
-  /* ------------------------------------------------------------ menu (admin) */
+  /* ---------------------------------------------------------- menu (admin, API) */
 
+  const upsertMenuItem = useCallback((item) => {
+    setMenuItems((prev) =>
+      prev.some((existing) => existing.id === item.id)
+        ? prev.map((existing) => (existing.id === item.id ? item : existing))
+        : [item, ...prev],
+    );
+  }, []);
+
+  /**
+   * Create or update through the admin menu endpoints. The API answers with the row it stored, so the
+   * list is updated with the server's values (id, rounded price, timestamps) and not with the draft.
+   */
   const saveMenuItem = useCallback(
-    (draft) => {
-      const isNew = !draft.id;
-      const item = {
-        id: isNew ? makeId('m', Date.now() % 100000) : draft.id,
-        name: draft.name.trim(),
-        category: draft.category,
-        description: draft.description.trim(),
-        ingredients: draft.ingredients
-          .split(',')
-          .map((i) => i.trim())
-          .filter(Boolean),
-        dietary: draft.dietary,
-        price: Number(Number(draft.price).toFixed(2)),
-        available: draft.available,
-        popular: draft.popular,
-        spicy: draft.dietary.includes('spicy'),
-        todaySpecial: draft.todaySpecial,
-        emoji: draft.emoji || '🍽️',
-      };
-      setMenuItems((prev) => (isNew ? [item, ...prev] : prev.map((i) => (i.id === item.id ? item : i))));
+    async (draft) => {
+      const payload = toMenuRequest(draft);
+      const result = draft.id
+        ? await api.patch(`/menu/${draft.id}`, payload)
+        : await api.post('/menu', payload);
+      const item = toMenuItem(result.item);
+      upsertMenuItem(item);
+      // Only one dish may be today's special, so claiming the slot changes other rows too.
+      if (item.todaySpecial) reloadMenu();
       return item;
     },
-    [setMenuItems],
+    [reloadMenu, upsertMenuItem],
   );
 
-  const deleteMenuItem = useCallback(
-    (id) => setMenuItems((prev) => prev.filter((item) => item.id !== id)),
-    [setMenuItems],
-  );
+  const deleteMenuItem = useCallback(async (id) => {
+    await api.del(`/menu/${id}`);
+    setMenuItems((prev) => prev.filter((item) => item.id !== id));
+  }, []);
 
   const toggleAvailability = useCallback(
-    (id) =>
-      setMenuItems((prev) => prev.map((item) => (item.id === id ? { ...item, available: !item.available } : item))),
-    [setMenuItems],
+    async (id) => {
+      const current = menuItems.find((item) => item.id === id);
+      const result = await api.patch(`/menu/${id}`, { available: !current?.available });
+      const item = toMenuItem(result.item);
+      upsertMenuItem(item);
+      return item;
+    },
+    [menuItems, upsertMenuItem],
   );
-
-  const resetMenu = useCallback(() => setMenuItems(MENU_ITEMS), [setMenuItems]);
-
-  /** Handy when recording a demo: puts every collection back to its seeded state. */
-  const resetDemoData = useCallback(() => {
-    setMenuItems(MENU_ITEMS);
-    setOrders(SEED_ORDERS);
-    setReservations(SEED_RESERVATIONS);
-    setFeedback(SEED_FEEDBACK);
-    setCart([]);
-  }, [setMenuItems, setOrders, setReservations, setFeedback, setCart]);
 
   /* ----------------------------------------------------------- account (demo) */
 
@@ -332,16 +387,25 @@ export function AppProvider({ children }) {
     return account;
   }, []);
 
+  /**
+   * Saving a favourite is a PUT of the whole list to /users/me/favourites. The star flips straight
+   * away (optimistic), then the server's list replaces it; if the request fails the previous list is
+   * put back, so the screen never claims something is saved when it is not.
+   */
   const toggleFavourite = useCallback(
-    (itemId) => {
-      setPreferences((prev) => ({
-        ...prev,
-        favouriteIds: prev.favouriteIds.includes(itemId)
-          ? prev.favouriteIds.filter((id) => id !== itemId)
-          : [...prev.favouriteIds, itemId],
-      }));
+    async (itemId) => {
+      const previous = favouriteIds;
+      const next = previous.includes(itemId) ? previous.filter((id) => id !== itemId) : [...previous, itemId];
+      setFavouriteIds(next);
+      try {
+        const payload = await api.put('/users/me/favourites', { itemIds: next });
+        setFavouriteIds((payload.favourites ?? []).map((item) => item.id));
+      } catch (error) {
+        setFavouriteIds(previous);
+        throw error;
+      }
     },
-    [setPreferences],
+    [favouriteIds],
   );
 
   const setDietaryPreferences = useCallback(
@@ -387,6 +451,10 @@ export function AppProvider({ children }) {
   const value = useMemo(
     () => ({
       menuItems,
+      menuLoading,
+      menuError,
+      reloadMenu,
+      favouriteIds,
       cart,
       cartCount,
       cartTotals,
@@ -419,8 +487,6 @@ export function AppProvider({ children }) {
       saveMenuItem,
       deleteMenuItem,
       toggleAvailability,
-      resetMenu,
-      resetDemoData,
       signIn,
       signUp,
       signOut,
@@ -432,12 +498,13 @@ export function AppProvider({ children }) {
       dismissNotification,
     }),
     [
-      menuItems, cart, cartCount, cartTotals, orders, reservations, myOrders, myReservations,
+      menuItems, menuLoading, menuError, reloadMenu, favouriteIds,
+      cart, cartCount, cartTotals, orders, reservations, myOrders, myReservations,
       guestSessionId, feedback, user, authLoading, preferences,
       notifications, assistantOpen, openAssistant, closeAssistant, toggleAssistant,
       addToCart, removeFromCart, updateQuantity, clearCart, placeOrder,
       updateOrderStatus, cancelOrder, findAvailableTable, createReservation, updateReservationStatus,
-      deleteReservation, saveMenuItem, deleteMenuItem, toggleAvailability, resetMenu, resetDemoData,
+      deleteReservation, saveMenuItem, deleteMenuItem, toggleAvailability,
       signIn, signUp, signOut, updateProfile, toggleFavourite, setDietaryPreferences, addFeedback,
       notify, dismissNotification,
     ],

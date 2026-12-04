@@ -24,6 +24,36 @@ export function toMenuItem(item) {
   };
 }
 
+/**
+ * The admin form's draft -> the payload the menu endpoints expect. Sent in full on create and on
+ * update, because the API validates the whole dish and answers with the row it stored.
+ * `draft.allergens` is carried through from the loaded dish, so editing a dish never silently clears
+ * allergen data the form does not show yet.
+ */
+export function toMenuRequest(draft) {
+  return {
+    name: String(draft.name).trim(),
+    category: draft.category,
+    description: String(draft.description).trim(),
+    price: Number(draft.price),
+    ingredients: splitList(draft.ingredients),
+    allergens: draft.allergens ?? [],
+    dietaryTags: draft.dietary ?? [],
+    available: Boolean(draft.available),
+    todaySpecial: Boolean(draft.todaySpecial),
+    emoji: draft.emoji?.trim() || '🍽️',
+  };
+}
+
+/** "a, b ,, c" -> ['a','b','c'] — the ingredients field is free text in the form, a JSON array in the API. */
+function splitList(value) {
+  if (Array.isArray(value)) return value;
+  return String(value ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
 export function toOrder(order) {
   if (!order) return null;
   const details = order.fulfilmentDetails ?? {};
