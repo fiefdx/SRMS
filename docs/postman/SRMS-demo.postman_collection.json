@@ -749,6 +749,20 @@
           "name": "Register a new account",
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// A unique address per run, so the collection can be run again without wiping the",
+                  "// database. A fixed address here would 409 on the second run and take every request",
+                  "// that depends on the new token down with it.",
+                  "if (!pm.collectionVariables.get('registerEmail')) {",
+                  "  pm.collectionVariables.set('registerEmail', 'tester+' + Date.now() + '@example.com');",
+                  "}"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
@@ -770,7 +784,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Demo Newcomer\",\n  \"email\": \"demo.newcomer@example.com\",\n  \"password\": \"demo1234\"\n}",
+              "raw": "{\n  \"name\": \"Demo Newcomer\",\n  \"email\": \"{{registerEmail}}\",\n  \"password\": \"demo1234\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1421,6 +1435,42 @@
               ]
             },
             "description": "The admin dashboard API also manages bookings and events, not only reports on them."
+          }
+        },
+        {
+          "name": "Clear the event request so the demo can run again (admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 response\", () => pm.response.to.have.status(200));",
+                  "pm.test('the row is gone', () => pm.expect(pm.response.json().deleted).to.be.true);",
+                  "// An event reserves the evening. Nothing else releases it, so without this the second run of the",
+                  "// demo collides with the first run's request and the 201 becomes a 409."
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:4000/api/reservations/{{eventId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reservations",
+                "{{eventId}}"
+              ]
+            }
           }
         },
         {
