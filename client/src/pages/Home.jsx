@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { useApp } from '../hooks/useApp';
 import MenuCard from '../components/MenuCard';
 import AsyncState from '../components/AsyncState';
+import api from '../services/api';
+import useApi from '../hooks/useApi';
 import { RESTAURANT_INFO } from '../data/aiKnowledgeBase';
 
 const STEPS = [
@@ -24,8 +26,43 @@ const STEPS = [
   },
 ];
 
+
+/**
+ * Collapse consecutive days that share their hours into one row ("Tuesday – Thursday  12:00 – 22:00").
+ * The API publishes one entry per day, because that is the shape a rule needs; a list of seven lines is
+ * the shape a person needs, so the grouping belongs here rather than in the endpoint.
+ */
+function groupHours(openingHours = []) {
+  const rows = [];
+  for (const entry of openingHours) {
+    const hours = entry.open === null ? 'Closed' : `${entry.open} – ${entry.close}`;
+    const last = rows[rows.length - 1];
+    if (last && last.hours === hours && last.end + 1 === entry.index) {
+      last.end = entry.index;
+      last.label = last.start === entry.index ? last.label : `${last.startDay} – ${entry.day}`;
+      continue;
+    }
+    rows.push({ label: entry.day, hours, start: entry.index, end: entry.index, startDay: entry.day });
+  }
+  return rows;
+}
+
 export default function Home() {
   const { menuItems, menuLoading, menuError, reloadMenu, addToCart, notify, openAssistant } = useApp();
+
+  /*
+   * Opening hours and charges come from the server, because the server is what enforces them. The page
+   * used to carry its own copy, which drifted: it advertised Sunday from 12:30 while the booking rule
+   * refused anything before 16:00, and Friday closing at 23:30 against the server's 23:00. Nothing here
+   * falls back to the old static numbers when the API is down, because a confidently wrong timetable is
+   * worse than none - the customer finds out at the door, or in a 422.
+   */
+  const {
+    data: venue,
+    loading: venueLoading,
+    error: venueError,
+    reload: reloadVenue,
+  } = useApi(({ signal }) => api.get('/restaurant', { signal, auth: false }).then((res) => res.restaurant), []);
 
   // Derived data with useMemo: recalculated only when the menu coming back from the API changes.
   const specials = useMemo(() => menuItems.filter((item) => item.todaySpecial), [menuItems]);
@@ -121,18 +158,35 @@ export default function Home() {
         <div className="card">
           <h3>Visit us</h3>
           <p className="small muted">{RESTAURANT_INFO.address}</p>
-          <ul className="small muted">
-            {RESTAURANT_INFO.hours.map((row) => (
-              <li key={row.day}>
-                {row.day}: {row.hours}
-              </li>
-            ))}
-          </ul>
-          <p className="small muted" style={{ marginTop: '0.75rem' }}>
-            Delivery within {RESTAURANT_INFO.delivery.radius} — ${RESTAURANT_INFO.delivery.fee.toFixed(2)} (
-            free over ${RESTAURANT_INFO.delivery.freeFrom.toFixed(2)}). Pickup ready in{' '}
-            {RESTAURANT_INFO.pickup.eta}.
-          </p>
+          <AsyncState
+            loading={venueLoading}
+            error={venueError}
+            onRetry={reloadVenue}
+            loadingLabel="Loading the opening hours from the restaurant…"
+            errorLabel="The opening hours and charges could not be loaded."
+          >
+            {/* `venue` is null while the first request is in flight: children of AsyncState are built
+                eagerly whether or not they get rendered, so they have to be null-safe themselves. */}
+            {venue && (
+              <ul className="small muted">
+                {groupHours(venue.openingHours.map((entry, index) => ({ ...entry, index }))).map((row) => (
+                  <li key={row.label}>
+                    {row.label}: {row.hours}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {venue && (
+              <p className="small muted" style={{ marginTop: '0.75rem' }}>
+                Delivery within {RESTAURANT_INFO.delivery.radius} — {venue.pricing.currency}
+              {venue.pricing.deliveryFee.toFixed(2)} (free over{' '}
+              {venue.pricing.currency}
+              {venue.pricing.freeDeliveryFrom.toFixed(2)}), usually {venue.eta.delivery}. Pickup ready in{' '}
+                {venue.eta.pickup}. Prices include no service charge; {Math.round(venue.pricing.taxRate * 100)}% tax
+                is added at checkout.
+              </p>
+            )}
+          </AsyncState>
           <Link className="btn small" to="/account">Create an account / sign in</Link>
         </div>
       </section>

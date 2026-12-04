@@ -20,6 +20,26 @@ const TOKEN_KEY = 'srms:token';
 /** Fires whenever the server rejects our token, so the store can sign the user out exactly once. */
 export const UNAUTHORIZED_EVENT = 'srms:unauthorized';
 
+/*
+ * Connectivity, announced rather than polled.
+ *
+ * A page that fails to load its list can only say "this did not load", and the customer cannot tell
+ * whether the restaurant has no data or the backend is simply not running. Those are different problems
+ * with different fixes, so the client tracks one fact - can the API be reached at all - and says it once
+ * at the top of the screen instead of twenty times in twenty error boxes.
+ */
+export const CONNECTION_EVENT = 'srms:connection';
+
+let reachable = true;
+
+function announce(next) {
+  if (reachable === next) return;
+  reachable = next;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(CONNECTION_EVENT, { detail: { reachable: next } }));
+  }
+}
+
 /**
  * Every failure — HTTP, network or bad JSON — becomes this one error type, so a page can always
  * show `error.message` and, for form fields, `error.details`.
@@ -118,8 +138,13 @@ async function request(path, { method = 'GET', body, query, auth = true, signal 
     response = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
+    // No HTTP answer at all: the port is closed, the process is down, or the network went away.
+    announce(false);
     throw new ApiError({ message: 'Cannot reach the server. Is the API running on port 4000?' });
   }
+
+  // Any HTTP reply - even a 500 - means the server is there, which is the only thing this banner claims.
+  announce(true);
 
   const text = await response.text();
   let payload = null;
