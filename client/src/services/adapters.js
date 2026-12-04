@@ -1,0 +1,110 @@
+/**
+ * Adapters between API responses and the view models the components already render.
+ *
+ * The API is deliberately normalised (snake_case columns mapped to camelCase, contact details grouped
+ * into a `contact` object, the booked table expanded into `table`). The pages were written against the
+ * Assignment 1 shapes, so instead of rewriting every page I convert once, here. Two rules:
+ *
+ *   - an adapter never invents data: a missing value becomes '' / null / [], never a guess;
+ *   - the API field stays available on the adapted object, so nothing is lost.
+ */
+
+const time = (value) => (typeof value === 'string' ? value.slice(0, 5) : value ?? '');
+
+export function toMenuItem(item) {
+  if (!item) return null;
+  const dietary = item.dietaryTags ?? [];
+  return {
+    ...item,
+    dietary,
+    popular: Number(item.popularity) > 0,
+    spicy: dietary.includes('spicy'),
+    emoji: item.emoji ?? '🍽️',
+    allergenFree: item.allergens ?? [],
+  };
+}
+
+export function toOrder(order) {
+  if (!order) return null;
+  const details = order.fulfilmentDetails ?? {};
+  return {
+    ...order,
+    // Pages route on `id` (numeric, matches the API) and print `reference` (RES-/ORD- style code).
+    label: order.reference,
+    customerName: order.contact?.name ?? 'Guest',
+    email: order.contact?.email ?? '',
+    phone: order.contact?.phone ?? '',
+    type: order.fulfilment,
+    address: details.address ?? '',
+    pickupTime: details.pickupTime ?? '',
+    eventTime: details.eventTime ?? '',
+    notes: order.notes ?? '',
+    items: (order.items ?? []).map((line) => ({
+      id: line.menuItemId,
+      name: line.name,
+      price: Number(line.unitPrice),
+      quantity: Number(line.quantity),
+      lineTotal: Number(line.lineTotal),
+    })),
+    feedback: order.feedback ? toFeedback(order.feedback) : null,
+  };
+}
+
+export function toReservation(reservation) {
+  if (!reservation) return null;
+  return {
+    ...reservation,
+    label: reservation.reference,
+    customerName: reservation.contact?.name ?? 'Guest',
+    email: reservation.contact?.email ?? '',
+    phone: reservation.contact?.phone ?? '',
+    date: String(reservation.date ?? '').slice(0, 10),
+    time: time(reservation.startTime),
+    endTime: time(reservation.endTime),
+    guests: Number(reservation.partySize),
+    tableId: reservation.table?.id ?? null,
+    tableLabel: reservation.table?.label ?? '',
+    requirements: reservation.requirements ?? '',
+    occasion: reservation.occasion ?? '',
+  };
+}
+
+export function toFeedback(feedback) {
+  if (!feedback) return null;
+  return {
+    ...feedback,
+    orderId: feedback.orderId ?? feedback.order_id ?? null,
+    orderReference: feedback.orderReference ?? '',
+    rating: Number(feedback.rating ?? 0),
+    comment: feedback.comment ?? '',
+    sentiment: feedback.sentiment ?? null,
+    customerName: feedback.customerName ?? '',
+  };
+}
+
+/**
+ * /auth/login and /auth/register return { user, token }; /auth/me and PATCH /users/me return { user }.
+ * The store keeps a small account object plus a session read from the JWT.
+ */
+export function toAccount(user) {
+  if (!user) return null;
+  return {
+    id: user.id,
+    name: user.name ?? '',
+    email: user.email ?? '',
+    phone: user.phone ?? '',
+    role: user.role ?? 'customer',
+    createdAt: user.createdAt ?? null,
+  };
+}
+
+/** Availability rows: the API returns { tables: [{ id, label, seats, area }], tables needed for pickers. */
+export function toTable(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    label: row.label ?? `Table ${row.id}`,
+    seats: Number(row.seats),
+    area: row.area ?? '',
+  };
+}
