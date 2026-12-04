@@ -16,11 +16,19 @@ export default function AdminOrders() {
     [orders, statusFilter],
   );
 
-  const advance = (order) => {
+  /**
+   * Moving an order forward is a PATCH /api/orders/:id/status. The API owns the state machine, so an
+   * illegal jump comes back as a 409 and is reported instead of being applied locally.
+   */
+  const advance = async (order) => {
     const index = ORDER_STATUS_FLOW.indexOf(order.status);
     const next = ORDER_STATUS_FLOW[Math.min(index + 1, ORDER_STATUS_FLOW.length - 1)];
-    updateOrderStatus(order.id, next);
-    notify(`${order.id} moved to “${next}”. The customer sees the update on their order page.`);
+    try {
+      await updateOrderStatus(order.id, next);
+      notify(`${order.reference} moved to “${next}”. The customer sees the update on their order page.`);
+    } catch (error) {
+      notify(error.message, 'error');
+    }
   };
 
   return (
@@ -62,7 +70,7 @@ export default function AdminOrders() {
               {visible.map((order) => (
                 <tr key={order.id}>
                   <td>
-                    <Link to={`/order/${order.id}`}>{order.id}</Link>
+                    <Link to={`/order/${order.id}`}>{order.reference}</Link>
                     <div className="small muted">
                       {formatDate(order.createdAt)} · {order.type}
                       {order.type === 'delivery' ? ` → ${order.address}` : ` @ ${order.pickupTime || 'counter'}`}
@@ -92,10 +100,11 @@ export default function AdminOrders() {
                         className="select auto"
                         value={order.status}
                         onChange={(event) => {
-                          updateOrderStatus(order.id, event.target.value);
-                          notify(`${order.id} set to “${event.target.value}”.`);
+                          updateOrderStatus(order.id, event.target.value).catch((error) =>
+                            notify(error.message, 'error'),
+                          );
                         }}
-                        aria-label={`Status of ${order.id}`}
+                        aria-label={`Status of ${order.reference}`}
                       >
                         {[...ORDER_STATUS_FLOW, 'cancelled'].map((status) => (
                           <option key={status} value={status}>{status}</option>
