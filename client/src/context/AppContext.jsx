@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppContext } from './appStore';
 import usePersistentState from '../hooks/usePersistentState';
+import api, { readToken, saveToken, UNAUTHORIZED_EVENT } from '../services/api';
+import { toAccount } from '../services/adapters';
 import { MENU_ITEMS, TABLES } from '../data/menuData';
 import { SEED_ORDERS, SEED_RESERVATIONS, SEED_FEEDBACK } from '../data/seedData';
 import { calcTotals, makeId, nextNumber } from '../utils/helpers';
 
 /**
- * Single application store for Assignment 1.
+ * Application store.
  *
- * Every piece of state is created with usePersistentState (useState + localStorage) and every
- * mutation is exposed as a named function. Components never touch the arrays directly, which keeps
- * the logic in one place and makes the swap to REST calls in Assignment 2 a one-file change.
+ * Every mutation is exposed as a named function and components never touch the arrays directly, so
+ * the data source can change underneath them. That is what the final integration is doing: auth now
+ * talks to the Express API (the token is the only thing kept in the browser), and the remaining
+ * collections move to the API one feature at a time — they still use usePersistentState until then.
  */
-
-const ADMIN_EMAILS = ['admin@srms.dev'];
 
 /** Identifies a signed-out visitor so "My orders" only lists what this browser actually placed. */
 function newGuestSessionId() {
@@ -27,7 +28,16 @@ export function AppProvider({ children }) {
   const [orders, setOrders] = usePersistentState('orders', SEED_ORDERS);
   const [reservations, setReservations] = usePersistentState('reservations', SEED_RESERVATIONS);
   const [feedback, setFeedback] = usePersistentState('feedback', SEED_FEEDBACK);
-  const [user, setUser] = usePersistentState('user', null);
+  /* ---------------------------------------------------------------- auth (API) */
+
+  /**
+   * The account is never read from localStorage: it is fetched from /auth/me with the stored token.
+   * That means a hand-edited localStorage entry cannot grant an admin role — the server decides, and
+   * whatever it returns is the only `user` this app has.
+   */
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(() => Boolean(readToken()));
+
   const [preferences, setPreferences] = usePersistentState('preferences', {
     favouriteIds: [],
     dietary: [],
@@ -52,6 +62,39 @@ export function AppProvider({ children }) {
   }, [storedGuestSession, guestSessionId, setGuestSession]);
 
   /* ----------------------------------------------------------------- helpers */
+
+  // Restore a session on first load. No token -> stay a guest; invalid token -> forget it silently.
+  useEffect(() => {
+    if (!readToken()) return undefined;
+    let active = true;
+    api
+      .get('/auth/me')
+      .then((payload) => {
+        if (active) setUser(toAccount(payload.user));
+      })
+      .catch(() => {
+        if (!active) return;
+        saveToken(null);
+        setUser(null);
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // services/api.js fires this when the server answers 401: one place to drop a dead session.
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setUser(null);
+      notify('Your session expired. Please sign in again.', 'info');
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const notify = useCallback((message, tone = 'success') => {
     const id = `note-${Date.now()}-${Math.round(Math.random() * 1000)}`;
@@ -257,22 +300,37 @@ export function AppProvider({ children }) {
 
   /* ----------------------------------------------------------- account (demo) */
 
-  const signIn = useCallback(
-    (form, asAdmin) => {
-      const isAdmin = asAdmin || ADMIN_EMAILS.includes(form.email.toLowerCase());
-      const account = {
-        id: `u-${form.email.toLowerCase()}`,
-        name: form.name || form.email.split('@')[0],
-        email: form.email,
-        role: isAdmin ? 'admin' : 'customer',
-      };
-      setUser(account);
-      return account;
-    },
-    [setUser],
-  );
+  /** Real login: bcrypt check on the server, JWT back, and that token is the only credential kept. */
+  const signIn = useCallback(async ({ email, password }) => {
+    const payload = await api.post('/auth/login', { email, password }, { auth: false });
+    saveToken(payload.token);
+    const account = toAccount(payload.user);
+    setAuthLoading(false);
+    setUser(account);
+    return account;
+  }, []);
 
-  const signOut = useCallback(() => setUser(null), [setUser]);
+  const signUp = useCallback(async ({ name, email, password }) => {
+    const payload = await api.post('/auth/register', { name, email, password }, { auth: false });
+    saveToken(payload.token);
+    const account = toAccount(payload.user);
+    setAuthLoading(false);
+    setUser(account);
+    return account;
+  }, []);
+
+  const signOut = useCallback(() => {
+    saveToken(null);
+    setUser(null);
+  }, []);
+
+  /** Profile edits go through PATCH /users/me, so the server validates them and returns the truth. */
+  const updateProfile = useCallback(async (changes) => {
+    const payload = await api.patch('/users/me', changes);
+    const account = toAccount(payload.user);
+    setUser(account);
+    return account;
+  }, []);
 
   const toggleFavourite = useCallback(
     (itemId) => {
@@ -339,6 +397,7 @@ export function AppProvider({ children }) {
       guestSessionId,
       feedback,
       user,
+      authLoading,
       preferences,
       notifications,
       assistantOpen,
@@ -363,7 +422,9 @@ export function AppProvider({ children }) {
       resetMenu,
       resetDemoData,
       signIn,
+      signUp,
       signOut,
+      updateProfile,
       toggleFavourite,
       setDietaryPreferences,
       addFeedback,
@@ -372,12 +433,13 @@ export function AppProvider({ children }) {
     }),
     [
       menuItems, cart, cartCount, cartTotals, orders, reservations, myOrders, myReservations,
-      guestSessionId, feedback, user, preferences,
+      guestSessionId, feedback, user, authLoading, preferences,
       notifications, assistantOpen, openAssistant, closeAssistant, toggleAssistant,
       addToCart, removeFromCart, updateQuantity, clearCart, placeOrder,
       updateOrderStatus, cancelOrder, findAvailableTable, createReservation, updateReservationStatus,
-      deleteReservation, saveMenuItem, deleteMenuItem, toggleAvailability, resetMenu, resetDemoData, signIn,
-      signOut, toggleFavourite, setDietaryPreferences, addFeedback, notify, dismissNotification,
+      deleteReservation, saveMenuItem, deleteMenuItem, toggleAvailability, resetMenu, resetDemoData,
+      signIn, signUp, signOut, updateProfile, toggleFavourite, setDietaryPreferences, addFeedback,
+      notify, dismissNotification,
     ],
   );
 

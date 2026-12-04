@@ -9,8 +9,11 @@ import { formatDate, formatMoney, isValidEmail } from '../utils/helpers';
 export default function Account() {
   const {
     user,
+    authLoading,
     signIn,
+    signUp,
     signOut,
+    updateProfile,
     notify,
     preferences,
     setDietaryPreferences,
@@ -19,8 +22,16 @@ export default function Account() {
     myReservations,
   } = useApp();
 
-  const [form, setForm] = useState({ name: '', email: '', password: '', asAdmin: false });
+  const [mode, setMode] = useState('signin');
+  const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  // Profile editing (PATCH /users/me).
+  const [profile, setProfile] = useState({ name: '', phone: '' });
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileBusy, setProfileBusy] = useState(false);
 
   const favourites = useMemo(
     () => menuItems.filter((item) => preferences.favouriteIds.includes(item.id)),
@@ -32,16 +43,56 @@ export default function Account() {
     setErrors((prev) => (prev[id] ? { ...prev, [id]: undefined } : prev));
   };
 
-  const handleSubmit = (event) => {
+  /**
+   * Validation runs here for speed, but the server's answer is what counts: an ApiError carries the
+   * same messages per field, so a rule can never drift between the two sides.
+   */
+  const handleSubmit = async (event) => {
     event.preventDefault();
     const next = {};
+    if (mode === 'register' && form.name.trim().length < 2) next.name = 'Enter your name.';
     if (!isValidEmail(form.email)) next.email = 'Enter a valid email address.';
-    if (form.password.length < 6) next.password = 'Password must be at least 6 characters.';
+    if (mode === 'register' && form.password.length < 8) next.password = 'Use at least 8 characters, with a letter and a number.';
+    if (mode === 'signin' && !form.password) next.password = 'Enter your password.';
     setErrors(next);
+    setFormError('');
     if (Object.keys(next).length > 0) return;
 
-    const account = signIn({ name: form.name.trim(), email: form.email.trim() }, form.asAdmin);
-    notify(`Signed in as ${account.name} (${account.role}).`);
+    setBusy(true);
+    try {
+      const account =
+        mode === 'register'
+          ? await signUp({ name: form.name.trim(), email: form.email.trim(), password: form.password })
+          : await signIn({ email: form.email.trim(), password: form.password });
+      notify(`Signed in as ${account.name} (${account.role}).`);
+    } catch (error) {
+      // Server-side field messages land next to the inputs; anything else goes under the form.
+      setErrors(error.fieldErrors ?? {});
+      setFormError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveProfile = async (event) => {
+    event.preventDefault();
+    setProfileBusy(true);
+    try {
+      const changes = {};
+      if (profile.name.trim() && profile.name.trim() !== user.name) changes.name = profile.name.trim();
+      if (profile.phone.trim() !== (user.phone ?? '')) changes.phone = profile.phone.trim() || null;
+      if (Object.keys(changes).length === 0) {
+        setProfileOpen(false);
+        return;
+      }
+      const account = await updateProfile(changes);
+      notify(`Profile updated for ${account.email}.`);
+      setProfileOpen(false);
+    } catch (error) {
+      notify(error.message, 'error');
+    } finally {
+      setProfileBusy(false);
+    }
   };
 
   const togglePreference = (tagId) => {
@@ -53,22 +104,57 @@ export default function Account() {
 
   /* ------------------------------------------------ sign in (not authenticated) */
   if (!user) {
+    // A stored token is being checked by /auth/me; showing the form for a moment would flash.
+    if (authLoading) {
+      return (
+        <div className="container page">
+          <div className="empty">Checking your session…</div>
+        </div>
+      );
+    }
+
     return (
       <div className="container page">
         <div className="page-header">
           <div>
-            <h1>Sign in</h1>
+            <h1>{mode === 'register' ? 'Create your account' : 'Sign in'}</h1>
             <p>
-              Accounts are simulated in the frontend for Assignment 1 (no password is stored). Real
-              login, JWT/session handling and role-based access arrive with the Node.js backend in
-              Assignment 2.
+              Accounts are real now: the password is hashed with bcrypt on the server, and a signed
+              token comes back on success. The browser keeps the token, never the password.
             </p>
           </div>
         </div>
 
         <div className="split">
           <form className="card form" onSubmit={handleSubmit} noValidate>
-            <FormField id="name" label="Your name (optional)" value={form.name} onChange={handleChange} placeholder="Alex Lee" />
+            <div className="btn-row" role="tablist">
+              <button
+                type="button"
+                className={`btn small ${mode === 'signin' ? 'primary' : 'ghost'}`}
+                onClick={() => {
+                  setMode('signin');
+                  setErrors({});
+                  setFormError('');
+                }}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                className={`btn small ${mode === 'register' ? 'primary' : 'ghost'}`}
+                onClick={() => {
+                  setMode('register');
+                  setErrors({});
+                  setFormError('');
+                }}
+              >
+                Create account
+              </button>
+            </div>
+
+            {mode === 'register' && (
+              <FormField id="name" label="Your name" value={form.name} onChange={handleChange} placeholder="Alex Lee" error={errors.name} required />
+            )}
             <FormField id="email" label="Email" type="email" value={form.email} onChange={handleChange} error={errors.email} required placeholder="alex@example.com" />
             <FormField
               id="password"
@@ -78,19 +164,13 @@ export default function Account() {
               onChange={handleChange}
               error={errors.password}
               required
-              hint="Demo only — never typed anywhere real. Minimum 6 characters."
+              hint={mode === 'register' ? 'At least 8 characters, with a letter and a number.' : undefined}
             />
 
-            <label className={`checkbox${form.asAdmin ? ' checked' : ''}`}>
-              <input type="checkbox" checked={form.asAdmin} onChange={(e) => handleChange('asAdmin', e.target.checked)} />
-              Sign in as administrator
-            </label>
-            <span className="small muted">
-              Tip: an email of admin@srms.dev is recognised as an administrator automatically.
-            </span>
+            {formError && <p className="error">{formError}</p>}
 
-            <button className="btn primary" type="submit">
-              Sign in
+            <button className="btn primary" type="submit" disabled={busy}>
+              {busy ? 'One moment…' : mode === 'register' ? 'Create account' : 'Sign in'}
             </button>
           </form>
 
@@ -102,6 +182,12 @@ export default function Account() {
               <li>See only your own orders and reservations.</li>
               <li>Leave feedback that feeds the admin analytics.</li>
             </ul>
+            <h3 style={{ marginTop: '1rem' }}>Demo accounts</h3>
+            <p className="small muted">
+              demo@srms.dev / demo1234
+              <br />
+              admin@srms.dev / demo1234
+            </p>
           </aside>
         </div>
       </div>
@@ -127,6 +213,35 @@ export default function Account() {
           Sign out
         </button>
       </div>
+
+      {profileOpen ? (
+        <form className="card form" style={{ marginBottom: '1.2rem' }} onSubmit={saveProfile}>
+          <div className="split">
+            <FormField id="profile-name" label="Name" value={profile.name || user.name} onChange={(id, value) => setProfile((prev) => ({ ...prev, [id]: value }))} />
+            <FormField id="profile-phone" label="Phone" value={profile.phone || user.phone || ''} onChange={(id, value) => setProfile((prev) => ({ ...prev, [id]: value }))} placeholder="+44 20 7946 0999" />
+          </div>
+          <div className="btn-row">
+            <button className="btn primary small" type="submit" disabled={profileBusy}>
+              {profileBusy ? 'Saving…' : 'Save changes'}
+            </button>
+            <button className="btn ghost small" type="button" onClick={() => setProfileOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="btn-row" style={{ marginBottom: '1.2rem' }}>
+          <button
+            className="btn small"
+            onClick={() => {
+              setProfile({ name: user.name, phone: user.phone ?? '' });
+              setProfileOpen(true);
+            }}
+          >
+            Edit my details
+          </button>
+        </div>
+      )}
 
       <div className="split">
         <section className="card">
