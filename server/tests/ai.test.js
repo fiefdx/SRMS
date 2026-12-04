@@ -90,6 +90,38 @@ test('assistant over HTTP', options, async (t) => {
     assert.match(answer.text, /Margherita Pizza/, 'the most ordered dish in the demo data');
   });
 
+  await t.test('a saved dietary preference is an input to the question, not a filter on the answer', async () => {
+    /*
+     * "What do you recommend?" says nothing about diet. The saved preference has to reach the SQL, or the
+     * assistant recommends the most popular dish on the menu - which may be something this customer cannot
+     * eat. The dish named here is checked against the menu API's own vegan list, so the assertion does not
+     * depend on any wording in the service.
+     */
+    const vegan = await request(app).get('/api/menu?dietary=vegan&limit=100');
+    const veganNames = vegan.body.items.map((item) => item.name);
+
+    const answer = await request(app)
+      .post('/api/ai/ask')
+      .send({ question: 'What do you recommend?', preferences: { dietary: ['vegan'] } });
+    assert.equal(answer.status, 200);
+    assert.equal(answer.body.intent, 'recommend');
+    assert.equal(answer.body.usedPreference, 'vegan');
+    assert.ok(
+      veganNames.some((name) => answer.body.text.includes(name)),
+      `the recommendation must be a vegan dish (${veganNames.slice(0, 4).join(', ')}…): ${answer.body.text}`,
+    );
+
+    // The same question with no preference falls back to plain popularity, which is a different dish.
+    const plain = await request(app).post('/api/ai/ask').send({ question: 'What do you recommend?' });
+    assert.equal(plain.body.usedPreference, undefined, 'no preference sent, so no preference applied');
+
+    // An unknown diet is rejected rather than ignored.
+    const bogus = await request(app)
+      .post('/api/ai/ask')
+      .send({ question: 'What do you recommend?', preferences: { dietary: ['paleo'] } });
+    assert.equal(bogus.status, 422);
+  });
+
   await t.test('the most popular dessert is worked out, not remembered', async () => {
     const desserts = await (await import('../src/db/pool.js')).query("SELECT name FROM menu_items WHERE category = 'dessert'", [], uri);
     const names = desserts.map((row) => row.name);

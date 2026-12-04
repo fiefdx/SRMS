@@ -10,7 +10,10 @@ import { analyseFeedback, feedbackBrief } from '../services/ai/feedbackAnalysis.
 import { llmConfigured, summariseFeedbackWithLlm } from '../services/ai/llm.js';
 
 export async function ask(req, res) {
-  const answer = await answerQuestion(req.valid.body.question, req.user ?? null);
+  const { question, preferences } = req.valid.body;
+  // The saved dietary preference travels with the question, so a recommendation is filtered by what the
+  // customer can eat even when the question itself does not say so.
+  const answer = await answerQuestion(question, req.user ?? null, undefined, preferences ?? {});
   res.json({
     question: req.valid.body.question,
     ...answer,
