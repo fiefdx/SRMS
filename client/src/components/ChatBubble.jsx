@@ -39,6 +39,18 @@ export default function ChatBubble({ message, onSelect, disabled = false }) {
           {message.intent ? ` · ${message.intent}` : ''}
         </div>
       )}
+
+      {/* An answer that did not come from the database says so, in the bubble rather than in a console. */}
+      {!isUser && !isTyping && message.degraded && (
+        <div className="small" style={{ marginTop: 4, color: 'var(--warn, #d99a2b)' }}>
+          ⚠ {message.degraded}
+        </div>
+      )}
+      {!isUser && !isTyping && message.failed && (
+        <div className="small" style={{ marginTop: 4, color: 'var(--danger, #d9534f)' }}>
+          ✕ not answered
+        </div>
+      )}
     </div>
   );
 }
