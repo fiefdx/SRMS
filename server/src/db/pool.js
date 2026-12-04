@@ -66,19 +66,36 @@ export async function execute(sql, params = [], uri) {
 /**
  * Run `work(conn)` inside a transaction; commit on success, roll back on any throw.
  * The callback receives the pinned connection, so it can use `conn.query(... FOR UPDATE)`.
+ *
+ * A deadlock is restarted rather than reported. Two people booking the same table in the same second both
+ * ask MySQL "is anything booked here?", both find nothing (so both take a gap lock on the same hole), and
+ * both then try to insert - MySQL kills one of them with ER_LOCK_DEADLOCK and says "try restarting
+ * transaction". That is the correct advice, and it is also what makes the answer right for the customer:
+ * by the time the loser runs again the winner has committed, so the conflict check returns a plain 409
+ * "that table is already booked" instead of a 500 that tells nobody anything. The retry is only for lock
+ * collisions; every other error still propagates untouched, and the work callback is re-run from the top
+ * (a fresh BEGIN, not a continuation), so nothing half-applied survives into the second attempt.
  */
+const RESTARTABLE_LOCK_ERRORS = new Set(['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT']);
+const TRANSACTION_ATTEMPTS = 3;
+
 export async function withTransaction(work, uri) {
-  const connection = await getPool(uri).getConnection();
-  try {
-    await connection.beginTransaction();
-    const result = await work(connection);
-    await connection.commit();
-    return result;
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
+  for (let attempt = 1; ; attempt += 1) {
+    const connection = await getPool(uri).getConnection();
+    try {
+      await connection.beginTransaction();
+      const result = await work(connection);
+      await connection.commit();
+      return result;
+    } catch (error) {
+      await connection.rollback().catch(() => {});
+      if (!RESTARTABLE_LOCK_ERRORS.has(error?.code) || attempt >= TRANSACTION_ATTEMPTS) throw error;
+      // A short backoff, otherwise the two sessions deadlock again on the next attempt.
+      await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
+      console.warn(`restarting transaction after ${error.code} (attempt ${attempt}/${TRANSACTION_ATTEMPTS})`);
+    } finally {
+      connection.release();
+    }
   }
 }
 

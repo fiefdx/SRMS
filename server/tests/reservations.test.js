@@ -109,6 +109,69 @@ test('reservations, availability and events', options, async (t) => {
     assert.equal((await request(app).get(`/api/reservations/availability?date=${open.date}&startTime=20:00&endTime=19:00`)).status, 422);
   });
 
+  await t.test('“any table that fits” means any free table, not simply the smallest one', async () => {
+    /*
+     * The bug this guards against: the assignment took the smallest table that seats the party and then
+     * complained it was booked, so on a busy evening the API refused a booking while its own availability
+     * endpoint listed three free tables. A party of two must land on the next free table instead.
+     */
+    const slot = { date: open.date, startTime: '17:00', endTime: '18:30', partySize: 2 };
+    const smallest = tables
+      .filter((table) => table.seats >= 2)
+      .sort((a, b) => a.seats - b.seats || a.label.localeCompare(b.label))[0];
+
+    const first = await book({ ...slot, tableId: smallest.id }, customerToken);
+    assert.equal(first.status, 201);
+
+    const second = await book(slot, customerToken);
+    assert.equal(second.status, 201, 'the second party is seated elsewhere instead of being refused');
+    assert.notEqual(second.body.reservation.table.id, smallest.id);
+
+    const free = await request(app).get(
+      `/api/reservations/availability?date=${open.date}&startTime=17:00&endTime=18:30&partySize=2`,
+    );
+    const listed = free.body.tables.map((table) => table.id);
+    assert.ok(!listed.includes(smallest.id), 'the availability list and the booking rule agree');
+    assert.ok(!listed.includes(second.body.reservation.table.id), 'and the newly taken table disappears from it too');
+  });
+
+  await t.test('eight people booking the same slot at once never produce a 500 or a double booking', async () => {
+    /*
+     * The interesting failure here was not a double booking - the row lock prevented that all along - it
+     * was MySQL deadlocking two of the racing transactions and the API answering 500. A deadlock is a
+     * normal collision under load and the transaction layer now restarts it, so every customer gets either
+     * a table or a clear "already booked".
+     */
+    const slot = { date: open.date, startTime: '16:00', endTime: '17:30', partySize: 2 };
+    const results = await Promise.all(Array.from({ length: 8 }, () => book(slot, customerToken)));
+    const statuses = results.map((res) => res.status);
+    assert.ok(
+      statuses.every((status) => status === 201 || status === 409),
+      `expected only 201 or 409, got ${statuses.join(',')}`,
+    );
+
+    const { query: run } = await import('../src/db/pool.js');
+    const overlaps = await run(
+      `SELECT a.id AS one, b.id AS two, a.table_id
+         FROM reservations a
+         JOIN reservations b
+           ON b.table_id = a.table_id
+          AND b.reservation_date = a.reservation_date
+          AND b.id > a.id
+          AND b.status <> 'cancelled'
+          AND b.start_time < a.end_time
+          AND b.end_time > a.start_time
+        WHERE a.reservation_date = ? AND a.status <> 'cancelled' AND a.start_time = '16:00'`,
+      [open.date],
+      uri,
+    );
+    assert.equal(overlaps.length, 0, `no table holds two live bookings: ${JSON.stringify(overlaps)}`);
+
+    const seated = statuses.filter((status) => status === 201).length;
+    const freeSeats = tables.filter((table) => table.seats >= 2).length;
+    assert.ok(seated <= freeSeats, `at most one booking per table (${seated} accepted)`);
+  });
+
   await t.test('the slot has to be inside the published opening hours', async () => {
     const closed = nextClosedDate();
     if (closed) {

@@ -33,6 +33,22 @@ test('GET /api/health/db is the database readiness probe', async () => {
   assert.ok(typeof res.body.database === 'string');
 });
 
+test('GET /api/restaurant publishes the rules the forms must respect', async () => {
+  const res = await request(app).get('/api/restaurant');
+  assert.equal(res.status, 200);
+
+  const { restaurant } = res.body;
+  assert.equal(restaurant.openingHours.length, 7, 'one entry per weekday');
+  assert.equal(
+    restaurant.openingHours.find((hours) => hours.day === 'Monday').open,
+    null,
+    'the closed day must be null, not an empty string, so the client can tell them apart',
+  );
+  assert.ok(restaurant.maxPartySize >= 1);
+  assert.deepEqual(restaurant.orderStatusFlow.pending, ['preparing', 'cancelled']);
+  assert.ok(restaurant.reservationTypes.includes('corporate'));
+});
+
 test('GET /api lists the endpoints the frontend will call', async () => {
   const res = await request(app).get('/api');
   assert.equal(res.status, 200);
