@@ -38,6 +38,13 @@ function dateInDays(days) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** '18:30' -> '19:00' (negative minutes allowed); only used to build slots around the published hours. */
+function addMinutes(time, minutes) {
+  const [hours, mins] = time.split(':').map(Number);
+  const total = (hours * 60 + mins + minutes + 1440 * 4) % 1440;
+  return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
+}
+
 function weekdayOf(dateText) {
   return WEEKDAYS[new Date(`${dateText}T12:00:00`).getDay()];
 }
@@ -190,6 +197,35 @@ test('reservations, availability and events', options, async (t) => {
     const past = await book({ date: dateInDays(-2), startTime: '19:00', endTime: '20:00', partySize: 2 }, customerToken);
     assert.equal(past.status, 422);
     assert.match(past.body.error.message, /has not passed/i);
+  });
+
+  await t.test('what GET /api/restaurant advertises is what the booking rule enforces', async () => {
+    /*
+     * The customer reads the opening hours from the API, so the API's answer is what they will be judged
+     * against - not the config these other tests read directly. The old frontend kept its own copy of the
+     * hours and said Sunday opened at 12:30, while the booking rules refused anything before 16:00.
+     */
+    const published = (await request(app).get('/api/restaurant')).body.restaurant;
+    const day = published.openingHours.find((hours) => hours.day === weekdayOf(open.date));
+    assert.deepEqual(day, open.hours, 'the published hours are the hours in the config');
+
+    // Booking exactly at the advertised opening time must work…
+    const atOpen = await book(
+      { date: open.date, startTime: day.open, endTime: addMinutes(day.open, 60), partySize: 2 },
+      customerToken,
+    );
+    assert.equal(atOpen.status, 201, `the advertised opening time must be bookable: ${JSON.stringify(atOpen.body)}`);
+    const created = atOpen.body.reservation ?? atOpen.body;
+
+    // …and half an hour before it must not, with the message quoting the advertised window.
+    const tooEarly = await book(
+      { date: open.date, startTime: addMinutes(day.open, -30), endTime: addMinutes(day.open, 30), partySize: 2 },
+      customerToken,
+    );
+    assert.equal(tooEarly.status, 422);
+    assert.match(tooEarly.body.error.message, new RegExp(`between ${day.open} and ${day.close}`));
+
+    await request(app).delete(`/api/reservations/${created.id}`).set('Authorization', `Bearer ${adminToken}`);
   });
 
   await t.test('a table cannot be booked twice for overlapping times', async () => {

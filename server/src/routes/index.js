@@ -2,6 +2,7 @@ import { Router } from 'express';
 import config from '../config/env.js';
 import { ping } from '../db/pool.js';
 import { ORDER_STATUS_FLOW } from '../services/orderService.js';
+import { DELIVERY_FEE, FREE_DELIVERY_FROM, TAX_RATE } from '../services/pricing.js';
 import { RESERVATION_STATUSES, RESERVATION_TYPES, TABLE_AREAS } from '../validation/reservationSchemas.js';
 import adminRoutes from './adminRoutes.js';
 import aiRoutes from './aiRoutes.js';
@@ -104,6 +105,22 @@ router.get('/restaurant', (req, res) => {
       reservationStatuses: RESERVATION_STATUSES,
       tableAreas: TABLE_AREAS,
       orderStatusFlow: ORDER_STATUS_FLOW,
+      /*
+       * The money and the waiting time. These live in pricing.js because orderService uses them to total
+       * a basket; publishing them is what stops the frontend quoting a delivery charge or a closing time
+       * the checkout then refuses to apply. The old page said Sunday from 12:30 while the booking rules
+       * refused anything before 16:00.
+       */
+      pricing: {
+        currency: 'US$',
+        taxRate: TAX_RATE,
+        deliveryFee: DELIVERY_FEE,
+        freeDeliveryFrom: FREE_DELIVERY_FROM,
+      },
+      eta: {
+        delivery: config.restaurant.deliveryEta,
+        pickup: config.restaurant.pickupEta,
+      },
     },
   });
 });

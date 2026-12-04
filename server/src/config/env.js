@@ -58,6 +58,10 @@ export const config = {
       { day: 'Sunday', open: '16:00', close: '21:00' },
     ],
     maxPartySize: Number(process.env.MAX_PARTY_SIZE || 12),
+    /* How long the kitchen needs. Advertised on GET /api/restaurant and used by no rule, so it is a
+       promise to the customer rather than a constraint - but it is still the server's promise to make. */
+    deliveryEta: process.env.DELIVERY_ETA || '35-45 minutes',
+    pickupEta: process.env.PICKUP_ETA || '20-30 minutes',
   },
 };
 

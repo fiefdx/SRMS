@@ -47,6 +47,17 @@ test('GET /api/restaurant publishes the rules the forms must respect', async () 
   assert.ok(restaurant.maxPartySize >= 1);
   assert.deepEqual(restaurant.orderStatusFlow.pending, ['preparing', 'cancelled']);
   assert.ok(restaurant.reservationTypes.includes('corporate'));
+
+  /*
+   * The charges must be the ones orderService actually applies. A page that quotes a different delivery
+   * fee is a bug the customer finds at checkout, so the assertion compares against the same constants the
+   * totals are computed from rather than against numbers repeated here.
+   */
+  const { TAX_RATE, DELIVERY_FEE, FREE_DELIVERY_FROM } = await import('../src/services/pricing.js');
+  assert.equal(restaurant.pricing.taxRate, TAX_RATE);
+  assert.equal(restaurant.pricing.deliveryFee, DELIVERY_FEE);
+  assert.equal(restaurant.pricing.freeDeliveryFrom, FREE_DELIVERY_FROM);
+  assert.ok(restaurant.eta.delivery && restaurant.eta.pickup, 'the waiting times are published, not invented by the page');
 });
 
 test('GET /api lists the endpoints the frontend will call', async () => {
