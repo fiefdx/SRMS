@@ -44,6 +44,8 @@ router.get('/', (req, res) => {
       'POST /api/orders (customer or guest)',
       'GET  /api/orders',
       'GET  /api/orders/reference/:reference',
+      'PATCH /api/orders/reference/:reference/status (guest: reference + email)',
+      'POST /api/orders/reference/:reference/feedback (guest: reference + email)',
       'GET  /api/orders/:orderId',
       'PATCH /api/orders/:orderId/items',
       'PATCH /api/orders/:orderId/status',

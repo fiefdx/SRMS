@@ -56,19 +56,33 @@ async function loadItems(orderIds, uri) {
   return byOrder;
 }
 
+/**
+ * The review attached to an order (there is at most one). Fetched for a whole page of orders in one
+ * query, so a list of 50 orders costs one extra round trip rather than fifty.
+ */
+async function loadFeedback(orderIds, uri) {
+  const ids = Array.isArray(orderIds) ? orderIds : [orderIds];
+  if (ids.length === 0) return new Map();
+
+  const rows = await query('SELECT * FROM feedback WHERE order_id IN (?) ORDER BY id', [ids], uri);
+  const byOrder = new Map();
+  for (const row of rows) byOrder.set(row.order_id, row);
+  return byOrder;
+}
+
 export async function getOrderById(orderId, uri) {
   const row = await loadOrderRow(orderId, uri);
   if (!row) return null;
-  const items = await loadItems([row.id], uri);
-  return toOrder(row, items.get(row.id) ?? []);
+  const [items, feedback] = await Promise.all([loadItems([row.id], uri), loadFeedback([row.id], uri)]);
+  return toOrder(row, items.get(row.id) ?? [], feedback.get(row.id) ?? null);
 }
 
 /** Same order, by the reference printed on the receipt. */
 export async function getOrderByReference(reference, uri) {
   const row = await queryOne('SELECT * FROM orders WHERE reference = ?', [reference], uri);
   if (!row) return null;
-  const items = await loadItems([row.id], uri);
-  return toOrder(row, items.get(row.id) ?? []);
+  const [items, feedback] = await Promise.all([loadItems([row.id], uri), loadFeedback([row.id], uri)]);
+  return toOrder(row, items.get(row.id) ?? [], feedback.get(row.id) ?? null);
 }
 
 /**
@@ -191,13 +205,14 @@ export async function listOrders({ actor, filters }, uri) {
     uri,
   );
   const totals = await query(`SELECT COUNT(*) AS total FROM orders ${filter}`, params, uri);
-  const itemsByOrder = await loadItems(rows.map((row) => row.id), uri);
+  const ids = rows.map((row) => row.id);
+  const [itemsByOrder, feedbackByOrder] = await Promise.all([loadItems(ids, uri), loadFeedback(ids, uri)]);
 
   return {
     total: Number(totals[0].total),
     limit: filters.limit,
     offset: filters.offset,
-    orders: rows.map((row) => toOrder(row, itemsByOrder.get(row.id) ?? [])),
+    orders: rows.map((row) => toOrder(row, itemsByOrder.get(row.id) ?? [], feedbackByOrder.get(row.id) ?? null)),
   };
 }
 
@@ -277,12 +292,45 @@ export async function changeOrderStatus(orderId, status, note, actor, uri) {
   return getOrderById(orderId, uri);
 }
 
+/**
+ * A guest's credential for one order: the printed reference plus the email it was placed with. An order
+ * that belongs to an account is never released this way - those need the real token.
+ *
+ * The returned actor has proven ownership of this single guest order, which is what the ownership rules
+ * downstream read: row.user_id is null, so only a null actor id matches, and nothing else can.
+ */
+function guestOwnerActor(row, email) {
+  const matches =
+    row.user_id === null &&
+    Boolean(row.contact_email) &&
+    String(row.contact_email).toLowerCase() === String(email ?? '').toLowerCase();
+
+  if (!matches) throw ApiError.forbidden('Sign in, or provide the email address this order was placed with');
+  return { id: null, role: 'customer', ownsGuestOrder: true };
+}
+
+/** Guests may cancel while the order is still pending, using the same kitchen-flow rules as anybody else. */
+export async function cancelOrderByReference(reference, email, uri) {
+  const row = await queryOne('SELECT * FROM orders WHERE reference = ?', [reference], uri);
+  if (!row) throw ApiError.notFound('No order with that reference');
+  const actor = guestOwnerActor(row, email);
+  return changeOrderStatus(row.id, 'cancelled', undefined, actor, uri);
+}
+
+export async function reviewOrderByReference(reference, { email, rating, comment }, uri) {
+  const row = await queryOne('SELECT * FROM orders WHERE reference = ?', [reference], uri);
+  if (!row) throw ApiError.notFound('No order with that reference');
+  const actor = guestOwnerActor(row, email);
+  return addOrderFeedback(row.id, { rating, comment }, actor, uri);
+}
+
 export async function addOrderFeedback(orderId, { rating, comment }, actor, uri) {
   const row = await loadOrderRow(orderId, uri);
   if (!row) throw ApiError.notFound('No order with that id');
 
   if (actor.role !== 'admin' && row.user_id !== actor.id) throw ApiError.forbidden('You can only review your own orders');
-  if (row.user_id === null && actor.role !== 'admin') {
+  // A guest order can still be reviewed, but only by somebody who proved ownership (guestOwnerActor).
+  if (row.user_id === null && actor.role !== 'admin' && !actor.ownsGuestOrder) {
     throw ApiError.forbidden('Guest orders cannot be reviewed without an account');
   }
   if (row.status === 'cancelled') throw ApiError.conflict('A cancelled order cannot be reviewed');

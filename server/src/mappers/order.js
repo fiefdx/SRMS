@@ -1,8 +1,11 @@
+
 /**
  * Row -> JSON shape for orders. Money is converted to numbers, the JSON columns are parsed, and the
  * line items keep the name and price that were sold (they are a snapshot, not a join to the menu).
+ * `feedback` is the customer's own review of this order, or null: the frontend shows the rating inline
+ * and disables the "leave feedback" button when it is already there.
  */
-export function toOrder(row, items = []) {
+export function toOrder(row, items = [], feedback = null) {
   if (!row) return null;
 
   return {
@@ -21,8 +24,19 @@ export function toOrder(row, items = []) {
     tax: Number(row.tax),
     total: Number(row.total),
     items: items.map(toOrderItem),
+    feedback: feedback ? toFeedbackRow(feedback) : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+function toFeedbackRow(row) {
+  return {
+    id: row.id,
+    rating: row.rating === null ? null : Number(row.rating),
+    comment: row.comment,
+    sentiment: row.sentiment ?? null,
+    createdAt: row.created_at,
   };
 }
 

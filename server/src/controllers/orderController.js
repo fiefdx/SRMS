@@ -13,12 +13,14 @@ import ApiError from '../utils/ApiError.js';
 import {
   addOrderFeedback,
   assertCanView,
+  cancelOrderByReference,
   changeOrderStatus,
   createOrder,
   getOrderByReference,
   getOrderById,
   listOrders,
   replaceOrderItems,
+  reviewOrderByReference,
 } from '../services/orderService.js';
 
 export async function placeOrder(req, res) {
@@ -69,4 +71,19 @@ export async function changeOrderState(req, res) {
 
 export async function reviewOrder(req, res) {
   res.status(201).json({ feedback: await addOrderFeedback(req.valid.params.orderId, req.valid.body, req.user) });
+}
+
+/**
+ * The two things a guest may do to their own order, proved with the reference plus the email it was
+ * placed with. Cancellation carries no status in the body: this route can only cancel, so a guest
+ * cannot walk an order through the kitchen flow that admins own.
+ */
+export async function cancelGuestOrder(req, res) {
+  const order = await cancelOrderByReference(req.valid.params.reference, req.valid.body.email);
+  res.json({ order });
+}
+
+export async function reviewGuestOrder(req, res) {
+  const feedback = await reviewOrderByReference(req.valid.params.reference, req.valid.body);
+  res.status(201).json({ feedback });
 }
