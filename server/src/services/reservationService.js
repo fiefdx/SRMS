@@ -176,13 +176,36 @@ export async function createReservation({ payload, actor }, uri) {
           ]);
         }
       } else {
-        const candidates = await connection.query(
-          'SELECT * FROM restaurant_tables WHERE seats >= ? ORDER BY seats, label FOR UPDATE',
+        /*
+         * "Any table that fits" means any *free* table that fits. Taking the smallest table outright and
+         * then discovering it is booked (which is what a plain ORDER BY seats did) turned a busy evening
+         * into a 409 even when four other tables were empty - the availability endpoint had already said
+         * so, which made it look like the API contradicted itself. The conflict check below still runs on
+         * the table picked here, so this is not a race-shortcut: it only chooses a better candidate.
+         */
+        const [candidates] = await connection.query(
+          'SELECT * FROM restaurant_tables WHERE seats >= ? ORDER BY seats, label',
           [payload.partySize],
         );
-        const free = candidates[0];
-        if (!free[0]) throw ApiError.conflict(`No table seats ${payload.partySize} guests`, undefined, 'NO_TABLE_AVAILABLE');
-        table = free[0];
+        if (candidates.length === 0) {
+          throw ApiError.conflict(`No table seats ${payload.partySize} guests`, undefined, 'NO_TABLE_AVAILABLE');
+        }
+
+        const [taken] = await connection.query(
+          `SELECT DISTINCT table_id FROM reservations
+            WHERE reservation_date = ? AND status <> 'cancelled'
+              AND start_time < ? AND end_time > ? AND table_id IN (?)`,
+          [payload.date, payload.endTime, payload.startTime, candidates.map((row) => row.id)],
+        );
+        const busy = new Set(taken.map((row) => row.table_id));
+        table = candidates.find((row) => !busy.has(row.id));
+        if (!table) {
+          throw ApiError.conflict(
+            `Every table that seats ${payload.partySize} is booked at ${payload.startTime}`,
+            { date: payload.date, startTime: payload.startTime, triedTables: candidates.map((row) => row.id) },
+            'NO_TABLE_AVAILABLE',
+          );
+        }
       }
 
       await assertTableIsFree(connection, {

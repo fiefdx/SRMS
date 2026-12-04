@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import config from '../config/env.js';
 import { ping } from '../db/pool.js';
+import { ORDER_STATUS_FLOW } from '../services/orderService.js';
+import { RESERVATION_STATUSES, RESERVATION_TYPES, TABLE_AREAS } from '../validation/reservationSchemas.js';
 import adminRoutes from './adminRoutes.js';
 import aiRoutes from './aiRoutes.js';
 import authRoutes from './authRoutes.js';
@@ -24,6 +26,7 @@ router.get('/', (req, res) => {
     endpoints: [
       'GET  /api/health',
       'GET  /api/health/db',
+      'GET  /api/restaurant',
       'POST /api/auth/register',
       'POST /api/auth/login',
       'GET  /api/auth/me',
@@ -82,6 +85,26 @@ router.get('/health', (req, res) => {
     uptimeSeconds: Math.round(process.uptime()),
     env: config.nodeEnv,
     time: new Date().toISOString(),
+  });
+});
+
+/**
+ * The rules the booking and ordering forms would otherwise have to guess. Everything here comes from the
+ * same config the services enforce, so a client that builds its time slots and its limits from this
+ * endpoint cannot drift away from what the API accepts - the old frontend hardcoded "closed Mondays" and
+ * "12:00-22:00", which was true only for as long as nobody changed the config.
+ */
+router.get('/restaurant', (req, res) => {
+  res.json({
+    restaurant: {
+      name: config.restaurant.name,
+      openingHours: config.restaurant.openingHours,
+      maxPartySize: config.restaurant.maxPartySize,
+      reservationTypes: RESERVATION_TYPES,
+      reservationStatuses: RESERVATION_STATUSES,
+      tableAreas: TABLE_AREAS,
+      orderStatusFlow: ORDER_STATUS_FLOW,
+    },
   });
 });
 
