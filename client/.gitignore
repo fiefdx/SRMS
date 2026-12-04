@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local environment overrides (never commit real endpoints or secrets)
+.env
+.env.local
+.env.*.local
