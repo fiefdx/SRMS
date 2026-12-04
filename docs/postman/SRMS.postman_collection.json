@@ -245,6 +245,20 @@
           "name": "Register a new account",
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// A unique address per run, so the collection can be run again without wiping the",
+                  "// database. A fixed address here would 409 on the second run and take every request",
+                  "// that depends on the new token down with it.",
+                  "if (!pm.collectionVariables.get('registerEmail')) {",
+                  "  pm.collectionVariables.set('registerEmail', 'tester+' + Date.now() + '@example.com');",
+                  "}"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
@@ -267,7 +281,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Postman Runner\",\n  \"email\": \"postman@example.com\",\n  \"password\": \"demo1234\"\n}",
+              "raw": "{\n  \"name\": \"Postman Runner\",\n  \"email\": \"{{registerEmail}}\",\n  \"password\": \"demo1234\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -328,6 +342,20 @@
           "name": "Register with a password that is too short",
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// A unique address per run, so the collection can be run again without wiping the",
+                  "// database. A fixed address here would 409 on the second run and take every request",
+                  "// that depends on the new token down with it.",
+                  "if (!pm.collectionVariables.get('registerEmail')) {",
+                  "  pm.collectionVariables.set('registerEmail', 'tester+' + Date.now() + '@example.com');",
+                  "}"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
@@ -347,7 +375,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Too Short\",\n  \"email\": \"short@example.com\",\n  \"password\": \"x\"\n}",
+              "raw": "{\n  \"name\": \"Too Short\",\n  \"email\": \"{{registerEmail}}\",\n  \"password\": \"x\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2463,6 +2491,42 @@
               "type": "noauth"
             }
           }
+        },
+        {
+          "name": "Clear the request so the collection can be run again (admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 response\", () => pm.response.to.have.status(200));",
+                  "pm.test('the row is gone', () => pm.expect(pm.response.json().deleted).to.be.true);",
+                  "// An event reserves the evening, and nothing else in this collection releases it. Deleting it",
+                  "// here is what makes the collection safe to run twice without wiping the database first."
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "http://localhost:4000/api/reservations/{{eventId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reservations",
+                "{{eventId}}"
+              ]
+            }
+          }
         }
       ]
     },
@@ -3285,6 +3349,115 @@
             },
             "auth": {
               "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Ask: recommend, with a saved dietary preference",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Read the vegan list from the same public filter the customer-facing menu uses, so the",
+                  "// assertion checks the recommendation against real data instead of a remembered dish name.",
+                  "pm.sendRequest(",
+                  "  { url: pm.variables.replaceIn('{{baseUrl}}/menu?dietary=vegan&limit=100'), method: 'GET' },",
+                  "  (err, res) => {",
+                  "    if (err) return;",
+                  "    pm.collectionVariables.set('veganNames', JSON.stringify((res.json().items || []).map((i) => i.name)));",
+                  "  },",
+                  ");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 response\", () => pm.response.to.have.status(200));",
+                  "pm.test('the recommendation intent is used', () => pm.expect(pm.response.json().intent).to.eql('recommend'));",
+                  "pm.test('the saved preference was applied rather than ignored', () => pm.expect(pm.response.json().usedPreference).to.eql('vegan'));",
+                  "pm.test('the dish named is one the vegan menu list actually contains', () => {",
+                  "  const names = JSON.parse(pm.collectionVariables.get('veganNames') || '[]');",
+                  "  pm.expect(names.length, 'the vegan menu list was fetched in the pre-request').to.be.above(0);",
+                  "  pm.expect(names.some((n) => pm.response.json().text.includes(n)), pm.response.json().text).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"What do you recommend?\",\n  \"preferences\": {\n    \"dietary\": [\n      \"vegan\"\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "http://localhost:4000/api/ai/ask",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "ask"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Ask with a diet the assistant does not know",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"422 validation error\", () => pm.response.to.have.status(422));",
+                  "pm.test('the code is VALIDATION_FAILED', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_FAILED'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"What do you recommend?\",\n  \"preferences\": {\n    \"dietary\": [\n      \"paleo\"\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "http://localhost:4000/api/ai/ask",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "ask"
+              ]
             }
           }
         }
