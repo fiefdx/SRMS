@@ -17,12 +17,28 @@ const money = z.coerce
 
 const textList = z.array(z.string().trim().min(1).max(40));
 
+/** Repeated or comma-separated query values -> a de-duplicated list of known enum values. */
+function csvEnum(values, message) {
+  return z
+    .union([z.string(), z.array(z.string())])
+    .transform((value) => (Array.isArray(value) ? value : String(value).split(',')))
+    .transform((list) => [...new Set(list.map((entry) => entry.trim()).filter(Boolean))])
+    .pipe(z.array(z.enum(values, { message })).min(1, 'Pick at least one value'));
+}
+
 /** Customer-side browsing: the filters and sorting offered on the menu page. */
 export const listMenuQuerySchema = z
   .object({
     search: z.string().trim().max(60).optional(),
     category: z.enum(MENU_CATEGORIES, { message: `category must be one of: ${MENU_CATEGORIES.join(', ')}` }).optional(),
-    dietary: z.enum(DIETARY_TAGS, { message: `dietary must be one of: ${DIETARY_TAGS.join(', ')}` }).optional(),
+    /**
+     * Accepts ?dietary=vegan, ?dietary=vegan&dietary=gluten-free and ?dietary=vegan,gluten-free, because
+     * a browser building a query string from checkboxes may use any of those. The menu page needs "AND"
+     * semantics: a dish must carry every tag asked for.
+     */
+    dietary: csvEnum(DIETARY_TAGS, `dietary must be one of: ${DIETARY_TAGS.join(', ')}`).optional(),
+    minPrice: z.coerce.number().min(0, 'minPrice cannot be negative').max(999.99).optional(),
+    maxPrice: z.coerce.number().min(0.01, 'maxPrice must be greater than zero').max(999.99).optional(),
     freeFrom: z.enum(ALLERGENS, { message: `freeFrom must be one of: ${ALLERGENS.join(', ')}` }).optional(),
     available: z
       .enum(['true', 'false'])
@@ -37,7 +53,11 @@ export const listMenuQuerySchema = z
     limit: z.coerce.number().int().min(1).max(100).default(100),
     offset: z.coerce.number().int().min(0).default(0),
   })
-  .strict();
+  .strict()
+  .refine((query) => query.minPrice === undefined || query.maxPrice === undefined || query.minPrice <= query.maxPrice, {
+    message: 'minPrice must be lower than maxPrice',
+    field: 'minPrice',
+  });
 
 export const menuItemIdParamSchema = z.object({
   itemId: z.coerce.number().int().positive('Menu item id must be a positive number'),

@@ -27,7 +27,7 @@ const COLUMN_FOR_FIELD = {
   emoji: 'emoji',
 };
 
-function buildFilters({ search, category, dietary, freeFrom, available, todaySpecial }) {
+function buildFilters({ search, category, dietary, freeFrom, minPrice, maxPrice, available, todaySpecial }) {
   const where = [];
   const params = [];
 
@@ -40,9 +40,18 @@ function buildFilters({ search, category, dietary, freeFrom, available, todaySpe
     where.push('category = ?');
     params.push(category);
   }
-  if (dietary) {
+  // Every dietary tag asked for must be present, so each tag becomes its own AND-ed predicate.
+  for (const tag of dietary ?? []) {
     where.push('JSON_CONTAINS(dietary_tags, JSON_QUOTE(?))');
-    params.push(dietary);
+    params.push(tag);
+  }
+  if (minPrice !== undefined) {
+    where.push('price >= ?');
+    params.push(minPrice);
+  }
+  if (maxPrice !== undefined) {
+    where.push('price <= ?');
+    params.push(maxPrice);
   }
   if (freeFrom) {
     where.push('(allergens IS NULL OR NOT JSON_CONTAINS(allergens, JSON_QUOTE(?)))');
@@ -61,8 +70,21 @@ function buildFilters({ search, category, dietary, freeFrom, available, todaySpe
 }
 
 export async function listMenu(query_ = {}, uri) {
-  const { search, category, dietary, freeFrom, available, todaySpecial, sort = 'name', order = 'asc', limit = 100, offset = 0 } = query_;
-  const { filter, params } = buildFilters({ search, category, dietary, freeFrom, available, todaySpecial });
+  const {
+    search,
+    category,
+    dietary,
+    freeFrom,
+    minPrice,
+    maxPrice,
+    available,
+    todaySpecial,
+    sort = 'name',
+    order = 'asc',
+    limit = 100,
+    offset = 0,
+  } = query_;
+  const { filter, params } = buildFilters({ search, category, dietary, freeFrom, minPrice, maxPrice, available, todaySpecial });
 
   const sortColumn = SORT_COLUMNS[sort] ?? SORT_COLUMNS.name;
   const direction = order === 'desc' ? 'DESC' : 'ASC';
