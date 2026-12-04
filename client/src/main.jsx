@@ -6,6 +6,7 @@ import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ToastStack from './components/ToastStack';
 import ChatDock from './components/ChatDock';
+import ConnectionBanner from './components/ConnectionBanner';
 import { AppProvider } from './context/AppContext';
 import { RESTAURANT_INFO } from './data/aiKnowledgeBase';
 import './index.css';
@@ -18,6 +19,7 @@ createRoot(document.getElementById('root')).render(
     <BrowserRouter>
       <AppProvider>
         <div className="app-shell">
+          <ConnectionBanner />
           <Navbar />
           <main>
             <App />
