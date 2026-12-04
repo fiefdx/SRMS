@@ -6,6 +6,7 @@ const LINKS = [
   { to: '/admin/menu', label: 'Menu items' },
   { to: '/admin/orders', label: 'Orders' },
   { to: '/admin/reservations', label: 'Bookings' },
+  { to: '/admin/feedback', label: 'Reviews' },
 ];
 
 /**
