@@ -91,6 +91,38 @@ test('menu management', options, async (t) => {
     assert.ok(combined.body.items.every((item) => item.category === 'main' && item.dietaryTags.includes('vegetarian')));
   });
 
+  await t.test('several dietary tags and a price range are filtered by SQL', async () => {
+    const repeated = await request(app).get('/api/menu?dietary=vegetarian&dietary=vegan');
+    assert.equal(repeated.status, 200);
+    assert.ok(repeated.body.items.length > 0, 'the seeded menu has vegan dishes, which also carry vegetarian');
+    assert.ok(
+      repeated.body.items.every((item) => item.dietaryTags.includes('vegetarian') && item.dietaryTags.includes('vegan')),
+      'AND semantics: a dish must carry every tag asked for',
+    );
+
+    const csv = await request(app).get('/api/menu?dietary=vegetarian,vegan');
+    assert.equal(csv.status, 200);
+    assert.deepEqual(
+      csv.body.items.map((item) => item.id),
+      repeated.body.items.map((item) => item.id),
+      'comma separated means the same as two repeated params',
+    );
+
+    const priced = await request(app).get('/api/menu?minPrice=10&maxPrice=20&sort=price&order=asc');
+    assert.equal(priced.status, 200);
+    assert.ok(priced.body.items.length > 0, 'the seeded menu has dishes in that band');
+    assert.ok(priced.body.items.every((item) => item.price >= 10 && item.price <= 20), 'price BETWEEN min and max');
+    const prices = priced.body.items.map((item) => item.price);
+    assert.deepEqual(prices, [...prices].sort((a, b) => a - b), 'and still sorted by the database');
+
+    const backwards = await request(app).get('/api/menu?minPrice=20&maxPrice=10');
+    assert.equal(backwards.status, 422);
+    assert.equal(backwards.body.error.code, 'VALIDATION_FAILED');
+
+    const unknownTag = await request(app).get('/api/menu?dietary=paleo');
+    assert.equal(unknownTag.status, 422, 'a tag that does not exist is a mistake, not an empty menu');
+  });
+
   await t.test('sorting and paging are done by the database', async () => {
     const byPrice = await request(app).get('/api/menu?sort=price&order=desc');
     const prices = byPrice.body.items.map((item) => item.price);
