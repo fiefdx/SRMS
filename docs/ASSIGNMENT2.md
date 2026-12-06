@@ -299,7 +299,7 @@ Then **02 Brief coverage** if the marker asks "where is user management / event 
 request's description says which brief bullet it answers. Headless equivalents:
 
 ```bash
-npx newman run docs/postman/SRMS-demo.postman_collection.json          # all 34
+npx newman run docs/postman/SRMS-demo.postman_collection.json          # all 35
 npx newman run docs/postman/SRMS-demo.postman_collection.json --folder "01 Core story"
 ```
 
@@ -317,8 +317,18 @@ Run the full collection **top to bottom** — it feeds itself:
 | 08 AI | the assistant questions and the sentiment pass |
 | 09 Errors | the one error envelope: 401 / 403 / 404 / 409 / 422 |
 
-**Before a full re-run: `npm run db:reset`.** Folders 05 and 06 book fixed dates in 2030, so the bookings from
-the previous run are still in the way and the first booking request would legitimately fail with a clash.
+**The collections re-run on the same database - no reset needed.** Booking dates are not hardcoded: a
+collection-level pre-request script derives them from a seed cached on the collection, so every run books days
+that no earlier run used. Two bugs hid behind the hardcoded dates that used to be there:
+
+- an aborted run left its event on the restaurant's only 10-seat table, and every run afterwards died with
+  `NO_TABLE_AVAILABLE` - a collection that needs a fresh database is testing the database, not the system;
+- computing `Date.now()` straight into a date was also wrong, because a collection-level pre-request script
+  runs before **every** request, so "book the same table again" quietly booked a different day and the
+  conflict test stopped testing anything.
+
+The weekday is chosen on purpose too: the API refuses a booking outside the hours it publishes, so an event
+that ends at 21:30 has to land Tue-Sat - never Sunday (closes 21:00) or Monday (closed).
 
 **If a guarded request returns 401**, the token has expired (8 h) or you skipped 01 — run *Log in (customer)*
 and *Log in (admin)* again. The Authorization header is set per request as `Bearer {{customerToken}}` or
@@ -331,8 +341,14 @@ carries `{ "error": { "code", "message", "details?" } }` — switch on the code,
 
 ```bash
 npx newman run docs/postman/SRMS.postman_collection.json
-npx newman run docs/postman/SRMS.postman_collection.json -n docs/postman/SRMS.postman_environment.json
+npx newman run docs/postman/SRMS.postman_collection.json -e docs/postman/SRMS.postman_environment.json
 ```
+
+The environment file contains **`baseUrl` and nothing else**, and that is deliberate: Postman resolves
+environment variables *ahead of* collection variables, so when this file also held empty `customerToken`,
+`adminToken`, `orderId` and friends, every token a test script stored was shadowed by an empty string and
+`/auth/me`, `Add a dish (admin)` and the whole events folder fell over with 401s and 404s. Anything a run
+computes belongs on the collection; the environment holds only what varies per machine.
 
 Newman runs the same test scripts, so the pass/fail counts on screen are real evidence rather than green ticks
 in a GUI.

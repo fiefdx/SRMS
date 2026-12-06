@@ -199,7 +199,7 @@ in both roles and store the tokens. Both collections are safe to run repeatedly 
 | `cd server && npm test` | **112 passing** (auth, users, menu, orders, reservations, events, admin, AI, pricing, MySQL design) |
 | `cd server && npm run verify:brief` | **91/91** requirement checks against the running API plus direct SQL |
 | `cd client && npm run check:ai` | the brief's question/response pairs, against the offline fallback engine |
-| Postman, full collection | **87 requests, 150 assertions, 0 failures** — verified with Newman, three consecutive runs on the same database |
+| Postman, full collection | **87 requests, 150 assertions, 0 failures** — Newman, three consecutive runs on the same database, with the environment selected and without it |
 | Postman, demo collection | **35 requests, 57 assertions, 0 failures**, same |
 | Browser, `e2e` | 22 checks — browse, filter, cart, checkout, confirmation, order history, review |
 | Browser, `guest` | 15 checks — ordering, lookup, cancel and review by reference + email |
