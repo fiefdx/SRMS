@@ -3622,7 +3622,7 @@
           }
         },
         {
-          "name": "A price the client made up is ignored",
+          "name": "A price the client made up is refused",
           "event": [
             {
               "listen": "test",
