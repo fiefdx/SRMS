@@ -1,0 +1,12 @@
+{
+  "name": "srms-browser-checks",
+  "private": true,
+  "type": "module",
+  "description": "Playwright checks that drive the real interface against the running app. Isolated on purpose: Playwright's browser download is large and nothing in the application depends on it.",
+  "scripts": {
+    "all": "node run-all.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.0"
+  }
+}
