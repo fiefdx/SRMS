@@ -93,21 +93,44 @@ check(B3, 'line_total is a generated column', (await one('SELECT line_total t FR
 /* ------------------------------------------------- 4 & 5 reservations + events */
 const B4 = 'Reservation management';
 const B5 = 'Event management';
-const day = (() => { const d = new Date(); do { d.setDate(d.getDate() + 1); } while (d.getDay() === 1); return d.toISOString().slice(0, 10); })();
+/*
+ * Booking dates come from the run, not from the calendar.
+ *
+ * "Tomorrow unless Monday" looked harmless and made the harness un-runnable twice in one day: it
+ * creates live bookings (the two simultaneous racers, the clash target) and a crash anywhere before
+ * the cleanup leaves them behind, so the second run found the table it needed already occupied and
+ * failed checks that had nothing to do with the code under test. A date derived from the run
+ * timestamp cannot collide with an earlier run's leftovers.
+ *
+ * The weekday is not decoration either: the API refuses bookings outside the hours it publishes, it
+ * closes Mondays, Sunday service starts at 16:00 and only Tue-Sat stay open past 21:00.
+ */
+const SERVES = [0, 2, 3, 4, 5, 6]; // open at 19:00 (closed Mondays)
+const PAST_NINE_PM = [2, 3, 4, 5, 6]; // open at 21:00 for the event
+const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const onADay = (from, weekdays) => {
+  const d = new Date(from.getTime());
+  for (let guard = 0; guard < 14 && !weekdays.includes(d.getDay()); guard += 1) d.setDate(d.getDate() + 1);
+  return d;
+};
+const runBase = new Date();
+runBase.setDate(runBase.getDate() + 45 + (Date.now() % 311));
+const day = isoDate(onADay(runBase, SERVES));
 const contact = { name: 'Harness Guest', email: 'harness@example.com', phone: '+44 20 7000 0001' };
 const res1 = await call('POST', '/reservations', { token: C, body: { date: day, startTime: '19:00', endTime: '20:30', partySize: 4, contact }, expect: 201 });
 const rid = res1.json?.reservation?.id;
-check(B4, 'customer makes a reservation (date, time, guests, type)', res1.ok && res1.json.reservation.date === day && res1.json.reservation.partySize === 4);
-check(B4, 'a table was assigned', Boolean(res1.json.reservation.table));
+check(B4, 'customer makes a reservation (date, time, guests, type)', res1.ok && res1.json?.reservation?.date === day && res1.json?.reservation?.partySize === 4);
+check(B4, 'a table was assigned', Boolean(res1.json?.reservation?.table), `${res1.status} ${JSON.stringify(res1.json?.error ?? '')}`);
+const res1Table = res1.json?.reservation?.table?.id;
 check(B4, 'view reservations', (await call('GET', `/reservations/${rid}`, { token: C })).ok && (await call('GET', '/reservations', { token: C })).ok);
 check(B4, 'update a reservation', (await call('PATCH', `/reservations/${rid}`, { token: C, body: { partySize: 2 } })).ok);
 check(B4, 'cancel a reservation', (await call('PATCH', `/reservations/${rid}/status`, { token: C, body: { status: 'cancelled' } })).ok);
 
-const eventDate = (() => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate() + 7); return d.toISOString().slice(0, 10); })();
+const eventDate = isoDate(onADay(new Date(new Date(`${day}T12:00:00`).getTime() + 9 * 86400000), PAST_NINE_PM));
 const ev = await call('POST', '/events', { token: C, body: { date: eventDate, startTime: '18:00', endTime: '21:00', partySize: 8, type: 'corporate', occasion: 'Harness party', requirements: 'Projector', menuSelection: [1, 2], contact }, expect: 201 });
-check(B5, 'event booking (date, time, guests, requirements)', ev.ok && ev.json.reservation.occasion === 'Harness party' && ev.json.reservation.requirements === 'Projector');
-check(B5, 'event needs approval before it is confirmed', ev.json.reservation.status === 'pending');
-check(B5, 'admin approves an event', (await call('PATCH', `/events/${ev.json.reservation.id}/status`, { token: A, body: { status: 'approved' } })).json.reservation.status === 'approved');
+check(B5, 'event booking (date, time, guests, requirements)', ev.ok && ev.json?.reservation?.occasion === 'Harness party' && ev.json?.reservation?.requirements === 'Projector', `${ev.status} ${JSON.stringify(ev.json?.error ?? '')}`);
+check(B5, 'event needs approval before it is confirmed', ev.json?.reservation?.status === 'pending');
+check(B5, 'admin approves an event', (await call('PATCH', `/events/${ev.json?.reservation?.id}/status`, { token: A, body: { status: 'approved' } })).json?.reservation?.status === 'approved');
 check(B5, 'events are listed separately', (await call('GET', '/events?type=corporate', { token: A })).ok);
 
 /* ------------------------------------------------------ 6 auth & authorization */
@@ -145,20 +168,30 @@ check(B7, 'field-level details are returned', JSON.stringify((await call('POST',
 const B8 = 'Reservation validation';
 // res1 was cancelled in section 4, which frees its slot; make a live booking to clash against
 const live = await call('POST', '/reservations', { token: C, body: { date: day, startTime: '19:00', endTime: '20:30', partySize: 2, contact: { name: 'Live Booking', email: 'live@example.com' } }, expect: 201 });
-check(B8, 'a cancelled booking frees its slot again', (await call('POST', '/reservations', { token: C, body: { date: day, startTime: '19:00', endTime: '20:30', partySize: 4, tableId: res1.json.reservation.table.id, contact: { name: 'Rebooker', email: 're@example.com' } }, expect: 201 })).ok);
-const clash = await call('POST', '/reservations', { token: C, body: { date: day, startTime: '19:00', endTime: '20:30', partySize: 2, tableId: live.json.reservation.table.id, contact: { name: 'Second Guest', email: 'two@example.com' } }, expect: 409 });
+const rebook = await call('POST', '/reservations', { token: C, body: { date: day, startTime: '19:00', endTime: '20:30', partySize: 4, tableId: res1Table, contact: { name: 'Rebooker', email: 're@example.com' } }, expect: 201 });
+check(B8, 'a cancelled booking frees its slot again', rebook.ok, `${rebook.status} ${JSON.stringify(rebook.json?.error ?? '')}`);
+const clash = await call('POST', '/reservations', { token: C, body: { date: day, startTime: '19:00', endTime: '20:30', partySize: 2, tableId: live.json?.reservation?.table?.id, contact: { name: 'Second Guest', email: 'two@example.com' } }, expect: 409 });
 check(B8, 'same table cannot be double booked', clash.ok && clash.json.error.code === 'TABLE_ALREADY_BOOKED');
 const [a, b] = await Promise.all([
   call('POST', '/reservations', { token: C, body: { date: day, startTime: '16:00', endTime: '17:30', partySize: 2, tableId: 1, contact: { name: 'Racer A', email: 'a@example.com' } } }),
   call('POST', '/reservations', { token: C, body: { date: day, startTime: '16:00', endTime: '17:30', partySize: 2, tableId: 1, contact: { name: 'Racer B', email: 'b@example.com' } } }),
 ]);
 check(B8, 'two simultaneous bookings: exactly one wins', [a, b].filter((r) => r.status === 201).length === 1 && [a, b].some((r) => r.status === 409), `${a.status}/${b.status}`);
-const monday = (() => { const d = new Date(`${day}T12:00:00`); while (d.getDay() !== 1) d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); })();
+const monday = (() => { const d = new Date(`${eventDate}T12:00:00`); d.setDate(d.getDate() + 2); while (d.getDay() !== 1) d.setDate(d.getDate() + 1); return isoDate(d); })();
 check(B8, 'booking while the restaurant is closed is refused', (await call('POST', '/reservations', { token: C, body: { date: monday, startTime: '19:00', endTime: '20:30', partySize: 2, contact }, expect: 422 })).json.error.message.match(/closed/i) !== null);
 check(B8, 'a date in the past is refused', (await call('POST', '/reservations', { token: C, body: { date: '2020-05-05', startTime: '19:00', endTime: '20:30', partySize: 2, contact }, expect: 422 })).ok);
 check(B8, 'end time before start time is refused', (await call('POST', '/reservations', { token: C, body: { date: day, startTime: '20:00', endTime: '19:00', partySize: 2, contact }, expect: 422 })).ok);
 check(B8, 'table must seat the party', (await call('POST', '/reservations', { token: C, body: { date: day, startTime: '16:00', endTime: '17:30', partySize: 9, tableId: 1, contact }, expect: 422 })).ok);
 check(B8, 'party over the online maximum is refused', (await call('POST', '/reservations', { token: C, body: { date: day, startTime: '16:00', endTime: '17:30', partySize: 40, contact }, expect: 422 })).ok);
+
+/*
+ * Delete every booking the harness made. Cancelled rows never block a slot, but a run that dies
+ * halfway through would otherwise leave live rows behind to trip the next run - which is exactly how
+ * this script failed on its second run of the day.
+ */
+for (const id of [rid, ev.json?.reservation?.id, live.json?.reservation?.id, rebook.json?.reservation?.id, a.json?.reservation?.id, b.json?.reservation?.id]) {
+  if (id) await call('DELETE', `/reservations/${id}`, { token: A });
+}
 
 /* --------------------------------------------------------- 9 database + 10 session */
 const B9 = 'Database (MySQL)';
@@ -178,7 +211,21 @@ check(B11, 'admin can manage an order status', (await call('PATCH', `/orders/${o
 const B12 = 'AI integration (menu assistant)';
 const ask = async (question, token = null) => (await call('POST', '/ai/ask', { token, body: { question } })).json;
 const special = await ask("What are today's specials?");
-check(B12, "answers today's specials from the database", /Chicken Alfredo|\$/.test(special.text) && special.sources?.includes('menu_items'), special.text);
+/*
+ * Not a memorised dish name: the assistant is compared with the menu API's own answer to
+ * "what is marked as today's special". If the restaurant has none marked, the honest reply is the
+ * correct one, and the check still passes. A fixed string here would break the moment an admin
+ * changes the special - which is a feature of the system, not a regression.
+ */
+const marked = (await call('GET', '/menu?todaySpecial=true')).json?.items ?? [];
+check(
+  B12,
+  "answers today's specials from the database",
+  marked.length
+    ? special.text.includes(marked[0].name) && special.sources?.includes('menu_items')
+    : /no special/i.test(special.text),
+  `${marked.length ? marked[0].name : 'none marked'} :: ${special.text}`.slice(0, 88),
+);
 check(B12, 'vegetarian question lists real dishes', (await ask('What vegetarian meals do you have?')).sources?.includes('menu_items'));
 check(B12, 'recommendation is ranked from real orders', (await ask('What do you recommend?', C)).sources?.includes('order_items'));
 check(B12, 'gluten-free question is answered', (await ask('Do you have gluten-free options?')).intent === 'dietary');

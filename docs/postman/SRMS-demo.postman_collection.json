@@ -1090,7 +1090,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"price\": 21.75,\n  \"todaySpecial\": true\n}",
+              "raw": "{\n  \"price\": 21.75\n}",
               "options": {
                 "raw": {
                   "language": "json"
