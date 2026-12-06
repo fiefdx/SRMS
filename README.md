@@ -59,7 +59,23 @@ Sign in from `/account` with `demo@srms.dev` (customer) or `admin@srms.dev` (adm
 in `server/`: the pages reload from the API, so there is nothing left to reset in the browser.
 
 Only the cart, the dietary preference and a guest's own order/booking receipts stay in `localStorage`; the
-server re-prices the cart at checkout and ignores any total the browser sends.
+server re-prices the cart at checkout and **refuses** a total the browser sends — the order schema is `strict`,
+so `"total": 0.01` comes back as `422 VALIDATION_FAILED / Unrecognized key: "total"`, and so does a
+`unitPrice` smuggled into a line item.
+
+### The rest of the evidence
+
+```bash
+npx newman run docs/postman/SRMS.postman_collection.json              -e docs/postman/SRMS.postman_environment.json   # 87 requests, 150 assertions
+npx newman run docs/postman/SRMS-demo.postman_collection.json              -e docs/postman/SRMS.postman_environment.json   # 35 requests, 57 assertions
+                                                             # both re-runnable, no reset in between
+
+cd tests/browser && npm install && npx playwright install chromium
+npm run all                                                  # 107 browser checks, 6 suites
+```
+
+The browser suites drive the real interface against a running copy of the app and write into the demo
+database, so run them before the last `npm run db:reset`. See [tests/browser/README.md](tests/browser/README.md).
 
 ## Backend (Assignment 2)
 
@@ -98,6 +114,7 @@ docs/ASSIGNMENT2.md     backend architecture, data model, security, validation, 
 docs/FINAL_PROJECT.md   the integration: state ownership, endpoints per screen, failure handling, checks
 docs/postman/           Postman collections: 35-request demo + 87-request full, both re-runnable
 server/                 Node.js + Express backend (Assignment 2) — see server/README.md
+tests/browser/          107 Playwright checks over the running app (its own package, see its README)
 ```
 
 ## Tech
