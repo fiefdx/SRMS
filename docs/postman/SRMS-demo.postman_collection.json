@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "SRMS \u2014 DEMO (Assignment 2)",
-    "description": "Two runs in one collection.\n\n**00 Setup** always first (it stores the two tokens and works out the booking dates).\n**01 Core story** is the 12-request walkthrough that matches the demo script \u2014 enough for the video.\n**02 Brief coverage** adds the rest of the Assignment 2 use cases (user management, menu administration, order editing, booking changes and cancellation, special events, the AI sentiment bonus). Run it when you want to show a bullet from the brief that the core run did not touch.\n\nBefore recording: `cd server && npm run db:reset && npm run dev`. Re-recording is fine without a reset: the pre-request script picks the next day the restaurant is open, and the booking requests use the table the availability query reports as free.",
+    "name": "SRMS — DEMO (Assignment 2)",
+    "description": "Two runs in one collection.\n\n**00 Setup** always first (it stores the two tokens and works out the booking dates).\n**01 Core story** is the 12-request walkthrough that matches the demo script — enough for the video.\n**02 Brief coverage** adds the rest of the Assignment 2 use cases (user management, menu administration, order editing, booking changes and cancellation, special events, the AI sentiment bonus). Run it when you want to show a bullet from the brief that the core run did not touch.\n\nBefore recording: `cd server && npm run db:reset && npm run dev`. Re-recording is fine without a reset: the pre-request script picks the next day the restaurant is open, and the booking requests use the table the availability query reports as free.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_postman_id": "a1b4c8e0-2201-4b7a-9d31-srms22010003"
   },
@@ -14,18 +14,61 @@
       "script": {
         "type": "text/javascript",
         "exec": [
-          "// the next day the restaurant is open (closed Mondays) and a slot inside the opening hours",
-          "const date = new Date();",
-          "do { date.setDate(date.getDate() + 1); } while (date.getDay() === 1);",
-          "pm.collectionVariables.set('demoDate', date.toISOString().slice(0, 10));",
-          "// a week later, so the event booking never clashes with the table booking",
-          "const eventDate = new Date(date.getTime());",
-          "eventDate.setDate(eventDate.getDate() + 7);",
-          "pm.collectionVariables.set('eventDate', eventDate.toISOString().slice(0, 10));",
-          "// a Monday, which is the day the restaurant is closed",
-          "const closed = new Date(date.getTime());",
-          "while (closed.getDay() !== 1) closed.setDate(closed.getDate() + 1);",
-          "pm.collectionVariables.set('closedDate', closed.toISOString().slice(0, 10));",
+          "/*",
+          " * Dates for the bookings this collection makes. Two separate bugs live here, both fixed:",
+          " *",
+          " * 1. Hardcoded dates. The first run left its event on the restaurant's only 10-seat table, the",
+          " *    cleanup at the end of the collection never ran on the run that failed early, and every later",
+          " *    run died with NO_TABLE_AVAILABLE. A collection that needs a fresh database is testing the",
+          " *    database, not the system.",
+          " * 2. A date computed from Date.now() directly in this script. A collection-level pre-request",
+          " *    script runs before EVERY request, so \"book a table\" and \"book the same table again\" were",
+          " *    given different dates and the conflict test passed for the wrong reason... then failed.",
+          " *",
+          " * So: one seed per run, cached on the collection. Newman keeps collection variables in memory for",
+          " * the duration of a run and never writes them back to the file, which is exactly the scope wanted",
+          " * here. In the Postman GUI they do persist, so the seed is refreshed when it goes stale (older than",
+          " * the window below) - long enough that one run stays internally consistent, short enough that two",
+          " * separate runs do not inherit each other's dates.",
+          " */",
+          "const RUN_WINDOW_MS = 30 * 60 * 1000;",
+          "",
+          "const now = Date.now();",
+          "const lastSeedAt = Number(pm.collectionVariables.get('_runSeedAt') || 0);",
+          "if (!lastSeedAt || now - lastSeedAt > RUN_WINDOW_MS) {",
+          "  pm.collectionVariables.set('_runSeedAt', String(now));",
+          "  pm.collectionVariables.set('_runSeed', String(now % 383));",
+          "}",
+          "const seed = Number(pm.collectionVariables.get('_runSeed'));",
+          "",
+          "const pad = (n) => String(n).padStart(2, '0');",
+          "const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;",
+          "",
+          "function onOpenDay(from, allowedWeekdays) {",
+          "  const d = new Date(from.getTime());",
+          "  for (let guard = 0; guard < 14; guard += 1) {",
+          "    if (allowedWeekdays.includes(d.getDay())) return d;",
+          "    d.setDate(d.getDate() + 1);",
+          "  }",
+          "  return d;",
+          "}",
+          "",
+          "/* 0 = Sunday, 1 = Monday (closed). Only Tue-Sat stay open past 21:30. */",
+          "const SERVES = [0, 2, 3, 4, 5, 6];",
+          "const LONG_EVENING = [2, 3, 4, 5, 6];",
+          "",
+          "const base = new Date();",
+          "base.setDate(base.getDate() + 45 + seed);",
+          "",
+          "const event = onOpenDay(base, LONG_EVENING);",
+          "const table = onOpenDay(new Date(event.getTime() - 9 * 86400000), SERVES);",
+          "const monday = new Date(event.getTime() + 2 * 86400000);",
+          "while (monday.getDay() !== 1) monday.setDate(monday.getDate() + 1);",
+          "",
+          "pm.collectionVariables.set('demoDate', iso(table));",
+          "pm.collectionVariables.set('resDate', iso(table));",
+          "pm.collectionVariables.set('eventDate', iso(event));",
+          "pm.collectionVariables.set('closedDate', iso(monday));",
           "pm.collectionVariables.set('demoStart', '19:00');",
           "pm.collectionVariables.set('demoEnd', '20:30');"
         ]
@@ -92,11 +135,23 @@
     {
       "key": "demoEnd",
       "value": "20:30"
+    },
+    {
+      "key": "_runSeed",
+      "value": ""
+    },
+    {
+      "key": "_runSeedAt",
+      "value": ""
+    },
+    {
+      "key": "resDate",
+      "value": ""
     }
   ],
   "item": [
     {
-      "name": "00 Setup \u2014 always run first",
+      "name": "00 Setup — always run first",
       "description": "Stores customerToken and adminToken and calculates the booking dates.",
       "item": [
         {
@@ -216,13 +271,13 @@
                 "login"
               ]
             },
-            "description": "Same endpoint, different role \u2014 the role is inside the token."
+            "description": "Same endpoint, different role — the role is inside the token."
           }
         }
       ]
     },
     {
-      "name": "01 Core story \u2014 the demo walkthrough",
+      "name": "01 Core story — the demo walkthrough",
       "description": "The shortest run that shows the design: sessions, server-side pricing, validation, the kitchen workflow, the double-booking guard, the assistant, the dashboard and the role check.",
       "item": [
         {
@@ -689,7 +744,7 @@
                 }
               ]
             },
-            "description": "SQL aggregates \u2014 and the order and booking from a few requests ago are already counted."
+            "description": "SQL aggregates — and the order and booking from a few requests ago are already counted."
           }
         },
         {
@@ -720,7 +775,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Demo Truffle Pizza\",\n  \"category\": \"main\",\n  \"description\": \"Added by the demo collection so it can be changed and removed again.\",\n  \"price\": 19.5,\n  \"ingredients\": [\n    \"flour\",\n    \"tomato\",\n    \"mozzarella\",\n    \"truffle oil\"\n  ],\n  \"allergens\": [\n    \"gluten\",\n    \"dairy\"\n  ],\n  \"dietaryTags\": [\n    \"vegetarian\"\n  ],\n  \"available\": true,\n  \"todaySpecial\": false,\n  \"emoji\": \"\ud83c\udf55\"\n}",
+              "raw": "{\n  \"name\": \"Demo Truffle Pizza\",\n  \"category\": \"main\",\n  \"description\": \"Added by the demo collection so it can be changed and removed again.\",\n  \"price\": 19.5,\n  \"ingredients\": [\n    \"flour\",\n    \"tomato\",\n    \"mozzarella\",\n    \"truffle oil\"\n  ],\n  \"allergens\": [\n    \"gluten\",\n    \"dairy\"\n  ],\n  \"dietaryTags\": [\n    \"vegetarian\"\n  ],\n  \"available\": true,\n  \"todaySpecial\": false,\n  \"emoji\": \"🍕\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -742,7 +797,7 @@
       ]
     },
     {
-      "name": "02 Brief coverage \u2014 the rest of the use cases",
+      "name": "02 Brief coverage — the rest of the use cases",
       "description": "Run after 00 and 01 (it reuses their ids). One request per Assignment 2 bullet the core run did not show.",
       "item": [
         {
@@ -888,7 +943,7 @@
           }
         },
         {
-          "name": "Somebody else\u2019s profile",
+          "name": "Somebody else’s profile",
           "event": [
             {
               "listen": "test",
@@ -988,7 +1043,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Demo Truffle Pizza\",\n  \"category\": \"main\",\n  \"description\": \"Added by the demo collection so it can be changed and removed again.\",\n  \"price\": 19.5,\n  \"ingredients\": [\n    \"flour\",\n    \"tomato\",\n    \"mozzarella\",\n    \"truffle oil\"\n  ],\n  \"allergens\": [\n    \"gluten\",\n    \"dairy\"\n  ],\n  \"dietaryTags\": [\n    \"vegetarian\"\n  ],\n  \"available\": true,\n  \"todaySpecial\": false,\n  \"emoji\": \"\ud83c\udf55\"\n}",
+              "raw": "{\n  \"name\": \"Demo Truffle Pizza\",\n  \"category\": \"main\",\n  \"description\": \"Added by the demo collection so it can be changed and removed again.\",\n  \"price\": 19.5,\n  \"ingredients\": [\n    \"flour\",\n    \"tomato\",\n    \"mozzarella\",\n    \"truffle oil\"\n  ],\n  \"allergens\": [\n    \"gluten\",\n    \"dairy\"\n  ],\n  \"dietaryTags\": [\n    \"vegetarian\"\n  ],\n  \"available\": true,\n  \"todaySpecial\": false,\n  \"emoji\": \"🍕\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1052,7 +1107,7 @@
                 "{{dishId}}"
               ]
             },
-            "description": "Only one dish may be today's special \u2014 the previous one is switched off in the same transaction."
+            "description": "Only one dish may be today's special — the previous one is switched off in the same transaction."
           }
         },
         {

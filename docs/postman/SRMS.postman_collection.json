@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "SRMS \u2014 Smart Restaurant Management System (Assignment 2)",
-    "description": "REST API for the Smart Restaurant Management System.\n\nRun the server first: `cd server && npm run db:reset && npm run dev` (MySQL must be running).\n\nRun **00 Setup \u2192 Log in (customer)** and **Log in (admin)** once: they store `customerToken` and `adminToken` as collection variables, and every guarded request uses them.\n\nThe collection is ordered top to bottom: health, auth, menu, users, orders, reservations, events, admin reporting, AI, then the error cases. Running the whole collection exercises every endpoint and leaves the demo database in a sensible state.",
+    "name": "SRMS — Smart Restaurant Management System (Assignment 2)",
+    "description": "REST API for the Smart Restaurant Management System.\n\nRun the server first: `cd server && npm run db:reset && npm run dev` (MySQL must be running).\n\nRun **00 Setup → Log in (customer)** and **Log in (admin)** once: they store `customerToken` and `adminToken` as collection variables, and every guarded request uses them.\n\nThe collection is ordered top to bottom: health, auth, menu, users, orders, reservations, events, admin reporting, AI, then the error cases. Running the whole collection exercises every endpoint and leaves the demo database in a sensible state.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     "_postman_id": "a1b4c8e0-2201-4b7a-9d31-srms22010002"
   },
@@ -51,6 +51,18 @@
     },
     {
       "key": "tableId",
+      "value": ""
+    },
+    {
+      "key": "_runSeed",
+      "value": ""
+    },
+    {
+      "key": "_runSeedAt",
+      "value": ""
+    },
+    {
+      "key": "resDate",
       "value": ""
     }
   ],
@@ -298,7 +310,7 @@
                 "register"
               ]
             },
-            "description": "Duplicate e-mail addresses come back as 409, and a short password as 422 \u2014 see the Errors folder."
+            "description": "Duplicate e-mail addresses come back as 409, and a short password as 422 — see the Errors folder."
           }
         },
         {
@@ -605,7 +617,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Postman Special Pizza\",\n  \"category\": \"main\",\n  \"price\": 15.5,\n  \"description\": \"Created by the Postman collection so it can be updated and deleted again.\",\n  \"ingredients\": [\n    \"flour\",\n    \"tomato\",\n    \"mozzarella\"\n  ],\n  \"allergens\": [\n    \"gluten\",\n    \"dairy\"\n  ],\n  \"dietaryTags\": [\n    \"vegetarian\"\n  ],\n  \"available\": true,\n  \"todaySpecial\": false,\n  \"emoji\": \"\ud83c\udf55\"\n}",
+              "raw": "{\n  \"name\": \"Postman Special Pizza\",\n  \"category\": \"main\",\n  \"price\": 15.5,\n  \"description\": \"Created by the Postman collection so it can be updated and deleted again.\",\n  \"ingredients\": [\n    \"flour\",\n    \"tomato\",\n    \"mozzarella\"\n  ],\n  \"allergens\": [\n    \"gluten\",\n    \"dairy\"\n  ],\n  \"dietaryTags\": [\n    \"vegetarian\"\n  ],\n  \"available\": true,\n  \"todaySpecial\": false,\n  \"emoji\": \"🍕\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1779,7 +1791,7 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "http://localhost:4000/api/reservations/availability?date=2030-03-15&startTime=19%3A00&endTime=20%3A30&partySize=4",
+              "raw": "http://localhost:4000/api/reservations/availability?date={{resDate}}&startTime=19%3A00&endTime=20%3A30&partySize=4",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -1790,7 +1802,7 @@
               "query": [
                 {
                   "key": "date",
-                  "value": "2030-03-15"
+                  "value": "{{resDate}}"
                 },
                 {
                   "key": "startTime",
@@ -1838,7 +1850,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"date\": \"2030-03-15\",\n  \"startTime\": \"19:00\",\n  \"endTime\": \"20:30\",\n  \"partySize\": 4,\n  \"type\": \"standard\",\n  \"requirements\": \"Postman booking\",\n  \"contact\": {\n    \"name\": \"Demo Guest\",\n    \"email\": \"demo@srms.dev\",\n    \"phone\": \"+44 20 7946 0111\"\n  }\n}",
+              "raw": "{\n  \"date\": \"{{resDate}}\",\n  \"startTime\": \"19:00\",\n  \"endTime\": \"20:30\",\n  \"partySize\": 4,\n  \"type\": \"standard\",\n  \"requirements\": \"Postman booking\",\n  \"contact\": {\n    \"name\": \"Demo Guest\",\n    \"email\": \"demo@srms.dev\",\n    \"phone\": \"+44 20 7946 0111\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1883,7 +1895,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"date\": \"2030-03-15\",\n  \"startTime\": \"19:00\",\n  \"endTime\": \"20:30\",\n  \"partySize\": 4,\n  \"tableId\": \"{{tableId}}\",\n  \"contact\": {\n    \"name\": \"Greedy Greg\",\n    \"email\": \"greg@example.com\",\n    \"phone\": \"+44 20 7946 0112\"\n  }\n}",
+              "raw": "{\n  \"date\": \"{{resDate}}\",\n  \"startTime\": \"19:00\",\n  \"endTime\": \"20:30\",\n  \"partySize\": 4,\n  \"tableId\": \"{{tableId}}\",\n  \"contact\": {\n    \"name\": \"Greedy Greg\",\n    \"email\": \"greg@example.com\",\n    \"phone\": \"+44 20 7946 0112\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1899,7 +1911,7 @@
                 "reservations"
               ]
             },
-            "description": "The table assigned to the booking above is asked for again in the same slot \u2014 this is the double-booking guard."
+            "description": "The table assigned to the booking above is asked for again in the same slot — this is the double-booking guard."
           }
         },
         {
@@ -1925,7 +1937,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"date\": \"2030-03-11\",\n  \"startTime\": \"09:00\",\n  \"endTime\": \"10:30\",\n  \"partySize\": 2,\n  \"contact\": {\n    \"name\": \"Night Owl\",\n    \"email\": \"owl@example.com\",\n    \"phone\": \"+44 20 7946 0113\"\n  }\n}",
+              "raw": "{\n  \"date\": \"{{closedDate}}\",\n  \"startTime\": \"09:00\",\n  \"endTime\": \"10:30\",\n  \"partySize\": 2,\n  \"contact\": {\n    \"name\": \"Night Owl\",\n    \"email\": \"owl@example.com\",\n    \"phone\": \"+44 20 7946 0113\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2243,7 +2255,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"date\": \"2030-04-02\",\n  \"startTime\": \"18:00\",\n  \"endTime\": \"21:30\",\n  \"partySize\": 10,\n  \"type\": \"corporate\",\n  \"occasion\": \"Northwind Traders summer party\",\n  \"requirements\": \"Projector and a separate drinks area\",\n  \"menuSelection\": [\n    1,\n    2,\n    11\n  ],\n  \"contact\": {\n    \"name\": \"Northwind Traders\",\n    \"email\": \"events@northwind.example\",\n    \"phone\": \"+44 20 7946 0200\"\n  }\n}",
+              "raw": "{\n  \"date\": \"{{eventDate}}\",\n  \"startTime\": \"18:00\",\n  \"endTime\": \"21:30\",\n  \"partySize\": 10,\n  \"type\": \"corporate\",\n  \"occasion\": \"Northwind Traders summer party\",\n  \"requirements\": \"Projector and a separate drinks area\",\n  \"menuSelection\": [\n    1,\n    2,\n    11\n  ],\n  \"contact\": {\n    \"name\": \"Northwind Traders\",\n    \"email\": \"events@northwind.example\",\n    \"phone\": \"+44 20 7946 0200\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -3465,7 +3477,7 @@
     },
     {
       "name": "09 Errors & rules",
-      "description": "The shape of the answers when something goes wrong \u2014 the same envelope for every failure.",
+      "description": "The shape of the answers when something goes wrong — the same envelope for every failure.",
       "item": [
         {
           "name": "No token at all",
@@ -3787,6 +3799,73 @@
           }
         }
       ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "/*",
+          " * Dates for the bookings this collection makes. Two separate bugs live here, both fixed:",
+          " *",
+          " * 1. Hardcoded dates. The first run left its event on the restaurant's only 10-seat table, the",
+          " *    cleanup at the end of the collection never ran on the run that failed early, and every later",
+          " *    run died with NO_TABLE_AVAILABLE. A collection that needs a fresh database is testing the",
+          " *    database, not the system.",
+          " * 2. A date computed from Date.now() directly in this script. A collection-level pre-request",
+          " *    script runs before EVERY request, so \"book a table\" and \"book the same table again\" were",
+          " *    given different dates and the conflict test passed for the wrong reason... then failed.",
+          " *",
+          " * So: one seed per run, cached on the collection. Newman keeps collection variables in memory for",
+          " * the duration of a run and never writes them back to the file, which is exactly the scope wanted",
+          " * here. In the Postman GUI they do persist, so the seed is refreshed when it goes stale (older than",
+          " * the window below) - long enough that one run stays internally consistent, short enough that two",
+          " * separate runs do not inherit each other's dates.",
+          " */",
+          "const RUN_WINDOW_MS = 30 * 60 * 1000;",
+          "",
+          "const now = Date.now();",
+          "const lastSeedAt = Number(pm.collectionVariables.get('_runSeedAt') || 0);",
+          "if (!lastSeedAt || now - lastSeedAt > RUN_WINDOW_MS) {",
+          "  pm.collectionVariables.set('_runSeedAt', String(now));",
+          "  pm.collectionVariables.set('_runSeed', String(now % 383));",
+          "}",
+          "const seed = Number(pm.collectionVariables.get('_runSeed'));",
+          "",
+          "const pad = (n) => String(n).padStart(2, '0');",
+          "const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;",
+          "",
+          "function onOpenDay(from, allowedWeekdays) {",
+          "  const d = new Date(from.getTime());",
+          "  for (let guard = 0; guard < 14; guard += 1) {",
+          "    if (allowedWeekdays.includes(d.getDay())) return d;",
+          "    d.setDate(d.getDate() + 1);",
+          "  }",
+          "  return d;",
+          "}",
+          "",
+          "/* 0 = Sunday, 1 = Monday (closed). Only Tue-Sat stay open past 21:30. */",
+          "const SERVES = [0, 2, 3, 4, 5, 6];",
+          "const LONG_EVENING = [2, 3, 4, 5, 6];",
+          "",
+          "const base = new Date();",
+          "base.setDate(base.getDate() + 45 + seed);",
+          "",
+          "const event = onOpenDay(base, LONG_EVENING);",
+          "const table = onOpenDay(new Date(event.getTime() - 9 * 86400000), SERVES);",
+          "const monday = new Date(event.getTime() + 2 * 86400000);",
+          "while (monday.getDay() !== 1) monday.setDate(monday.getDate() + 1);",
+          "",
+          "pm.collectionVariables.set('demoDate', iso(table));",
+          "pm.collectionVariables.set('resDate', iso(table));",
+          "pm.collectionVariables.set('eventDate', iso(event));",
+          "pm.collectionVariables.set('closedDate', iso(monday));",
+          "pm.collectionVariables.set('demoStart', '19:00');",
+          "pm.collectionVariables.set('demoEnd', '20:30');"
+        ]
+      }
     }
   ]
 }
