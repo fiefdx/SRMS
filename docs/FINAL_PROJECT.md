@@ -197,7 +197,7 @@ in both roles and store the tokens. Both collections are safe to run repeatedly 
 | Check | Result |
 |---|---|
 | `cd server && npm test` | **112 passing** (auth, users, menu, orders, reservations, events, admin, AI, pricing, MySQL design) |
-| `cd server && npm run verify:brief` | **91/91** requirement checks against the running API plus direct SQL |
+| `cd server && npm run verify:brief` | **91/91** requirement checks against the running API plus direct SQL — re-runnable: booking dates come from the run and every record it creates is deleted afterwards |
 | `cd client && npm run check:ai` | the brief's question/response pairs, against the offline fallback engine |
 | Postman, full collection | **87 requests, 150 assertions, 0 failures** — Newman, three consecutive runs on the same database, with the environment selected and without it |
 | Postman, demo collection | **35 requests, 57 assertions, 0 failures**, same |
@@ -208,6 +208,11 @@ in both roles and store the tokens. Both collections are safe to run repeatedly 
 | Browser, `ai` | 15 checks — each of the six required questions matched against live data, preference-aware recommendation, offline fallback |
 | Browser, `venue` | 11 checks — advertised hours/charges equal the server's, outage behaviour |
 | `cd client && npm run lint` / `npm run build` | clean / ≈190 ms |
+
+The suites live in `tests/browser/`, as their own package so that `npm test` in `server/` never has to download
+a browser: `cd tests/browser && npm install && npx playwright install chromium && npm run all` prints
+`107/107 browser checks passed across 6 suites`. They write into the live demo database, so run
+`npm run db:reset` afterwards.
 
 The browser suites assert against the database or the API rather than against fixed strings: the special
 the assistant names is compared with `GET /menu?todaySpecial=true`, the recommended dish with

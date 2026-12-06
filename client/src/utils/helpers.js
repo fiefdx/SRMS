@@ -63,14 +63,28 @@ export function formatDateTime(dateValue) {
   })}`;
 }
 
+/**
+ * A calendar date as the *customer* experiences it, not as UTC sees it.
+ *
+ * `toISOString().slice(0, 10)` is the wrong way to get today's date: it converts to UTC first, so in any
+ * timezone behind UTC the answer changes at midnight UTC rather than at midnight locally. After 20:00 local
+ * on such a machine "today" is tomorrow - which is exactly when people book dinner. The booking form uses
+ * this for its default date, its `min` and its "must be today or later" rule, so the evening customer was
+ * being told tonight was in the past.
+ */
+export function localISODate(value = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+}
+
 export function todayISODate() {
-  return new Date().toISOString().slice(0, 10);
+  return localISODate();
 }
 
 export function addDaysISO(days) {
   const d = new Date();
   d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return localISODate(d);
 }
 
 export function isValidEmail(value) {
