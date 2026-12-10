@@ -31,7 +31,7 @@ Point them somewhere else with `BASE_URL=http://localhost:4173 node e2e.mjs`. Sc
 | Suite | Checks | Covers |
 |---|---|---|
 | `e2e.mjs` | 22 | browse → filter → cart → checkout → confirmation → order history → review |
-| `guest.mjs` | 15 | ordering with no account, lookup/cancel/review by reference + email, wrong email refused |
+| `guest.mjs` | 19 | ordering with no account, lookup by reference + email, review through the reference route (duplicate refused), cancel, wrong email refused |
 | `reservations.mjs` | 23 | slots built from the server's hours, debounced availability, a booking, the conflict message, closed days, cancel |
 | `admin.mjs` | 21 | aggregates, order and booking queues, sentiment, role gate (`/admin` refused for a customer) |
 | `ai.mjs` | 15 | each of the six required questions against live data, preference-aware recommendation, the labelled offline fallback |

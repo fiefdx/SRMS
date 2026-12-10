@@ -202,7 +202,7 @@ in both roles and store the tokens. Both collections are safe to run repeatedly 
 | Postman, full collection | **87 requests, 150 assertions, 0 failures** — Newman, three consecutive runs on the same database, with the environment selected and without it |
 | Postman, demo collection | **35 requests, 57 assertions, 0 failures**, same |
 | Browser, `e2e` | 22 checks — browse, filter, cart, checkout, confirmation, order history, review |
-| Browser, `guest` | 15 checks — ordering, lookup, cancel and review by reference + email |
+| Browser, `guest` | 19 checks — ordering, lookup, **review**, cancel by reference + email |
 | Browser, `reservations` | 23 checks — availability, booking, conflict message, cancel, admin approve |
 | Browser, `admin` | 21 checks — aggregates, order/reservation queues, reviews, role enforcement |
 | Browser, `ai` | 15 checks — each of the six required questions matched against live data, preference-aware recommendation, offline fallback |
@@ -211,13 +211,24 @@ in both roles and store the tokens. Both collections are safe to run repeatedly 
 
 The suites live in `tests/browser/`, as their own package so that `npm test` in `server/` never has to download
 a browser: `cd tests/browser && npm install && npx playwright install chromium && npm run all` prints
-`107/107 browser checks passed across 6 suites`. They write into the live demo database, so run
+`111/111 browser checks passed across 6 suites`. They write into the live demo database, so run
 `npm run db:reset` afterwards.
 
 The browser suites assert against the database or the API rather than against fixed strings: the special
 the assistant names is compared with `GET /menu?todaySpecial=true`, the recommended dish with
 `GET /menu?dietary=vegan`, and the opening hours on the page with `GET /api/restaurant`. Re-seed and re-run;
 the assertions still hold because they are about agreement, not about memorised values.
+
+**Three defects only the browser found.** (1) A data-driven page rendering blank while the build and the linter
+stayed green — children of the three-state component are constructed even when they are not rendered, so a card
+dereferenced data still in flight. (2) `todayISODate()` taking the date off a UTC timestamp, which made the
+booking form's minimum date tomorrow from 20:00 local onwards — tonight unbookable exactly when dinner gets
+booked. (3) The guest review: `POST /orders/reference/:reference/feedback` had accepted a guest review since the
+backend was written, but `Orders.jsx` rendered the *Leave feedback* button behind `user && …`, so no guest was
+ever offered it — and the browser suite had asserted `a guest order offers no review button` as if the missing
+feature were the rule. The suite now asserts the round trip (POST → review on the card → second review refused
+409) and the dead-end *Leave feedback* link on the confirmation page became the same form. What it says about
+assertions written before the behaviour exists: they do not just fail to catch a gap, they protect it.
 
 ---
 
