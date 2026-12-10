@@ -61,8 +61,19 @@ export default function Navbar() {
           )}
 
           {user ? (
-            <span className="chip accent">
-              {user.name} · {user.role}
+            /* The name is the entrance to /account. It used to be plain text, so once you were signed in
+               the account page — profile, favourites, dietary preferences, the thing the AI reads when it
+               recommends — had no way in except typing the URL. */
+            <span className="chip accent user-chip">
+              <NavLink
+                to="/account"
+                className={({ isActive }) => `chip-link${isActive ? ' active' : ''}`}
+                title="Your account: profile, favourites, dietary preferences"
+                aria-label="Your account"
+              >
+                <span aria-hidden="true">👤 </span>
+                {user.name} · {user.role}
+              </NavLink>
               <button className="btn small ghost" onClick={signOut} style={{ marginLeft: 6 }}>
                 Sign out
               </button>
