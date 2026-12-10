@@ -80,6 +80,17 @@ try {
 }
 await shot('02-account-signed-in');
 
+/* ---------------------------------------------------------------- 1b. reachability */
+/* The account page holds the dietary preference the AI reads, the favourites and the profile. It was
+   reachable by typing /account or, when signed OUT, by a "Sign in" link — once signed in there was no
+   way in at all: the navbar showed the name as plain text. */
+await page.goto(`${BASE}/menu`, { waitUntil: 'networkidle' });
+const chip = page.locator('.user-chip .chip-link');
+(1 === (await chip.count()) ? ok : fail)('the navbar shows your name as a link');
+await Promise.all([page.waitForURL('**/account', { timeout: 10000 }), chip.click()]);
+(page.url().includes('/account') ? ok : fail)('clicking your name opens /account', page.url());
+await shot('02b-account-via-navbar');
+
 /* ------------------------------------------------- 2. menu loaded from the API */
 console.log('\n2. menu from GET /api/menu');
 await page.goto(`${BASE}/menu`, { waitUntil: 'networkidle' });

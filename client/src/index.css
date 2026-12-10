@@ -191,6 +191,18 @@ ul { margin: 0; padding: 0; list-style: none; }
 }
 
 .chip.accent { border-color: var(--accent-strong); color: var(--accent); }
+
+/* The signed-in chip in the navbar is the only way to reach /account, so it has to
+   look clickable: dotted underline on hover, weight when it is the current page. */
+.user-chip { gap: 0.15rem; }
+.user-chip .chip-link {
+  color: inherit;
+  text-decoration: none;
+  border-bottom: 1px dotted transparent;
+  padding-bottom: 1px;
+}
+.user-chip .chip-link:hover { border-bottom-color: currentColor; }
+.user-chip .chip-link.active { font-weight: 600; border-bottom-color: var(--accent-strong); }
 .chip-row { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 
 .badge {
