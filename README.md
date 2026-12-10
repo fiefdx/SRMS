@@ -71,7 +71,7 @@ npx newman run docs/postman/SRMS-demo.postman_collection.json              -e do
                                                              # both re-runnable, no reset in between
 
 cd tests/browser && npm install && npx playwright install chromium
-npm run all                                                  # 111 browser checks, 6 suites
+npm run all                                                  # 113 browser checks, 6 suites
 ```
 
 The browser suites drive the real interface against a running copy of the app and write into the demo
@@ -114,7 +114,7 @@ docs/ASSIGNMENT2.md     backend architecture, data model, security, validation, 
 docs/FINAL_PROJECT.md   the integration: state ownership, endpoints per screen, failure handling, checks
 docs/postman/           Postman collections: 35-request demo + 87-request full, both re-runnable
 server/                 Node.js + Express backend (Assignment 2) — see server/README.md
-tests/browser/          111 Playwright checks over the running app (its own package, see its README)
+tests/browser/          113 Playwright checks over the running app (its own package, see its README)
 ```
 
 ## Tech

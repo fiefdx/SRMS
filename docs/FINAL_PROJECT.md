@@ -201,7 +201,7 @@ in both roles and store the tokens. Both collections are safe to run repeatedly 
 | `cd client && npm run check:ai` | the brief's question/response pairs, against the offline fallback engine |
 | Postman, full collection | **87 requests, 150 assertions, 0 failures** — Newman, three consecutive runs on the same database, with the environment selected and without it |
 | Postman, demo collection | **35 requests, 57 assertions, 0 failures**, same |
-| Browser, `e2e` | 22 checks — browse, filter, cart, checkout, confirmation, order history, review |
+| Browser, `e2e` | 24 checks — browse, filter, cart, checkout, confirmation, order history, review |
 | Browser, `guest` | 19 checks — ordering, lookup, **review**, cancel by reference + email |
 | Browser, `reservations` | 23 checks — availability, booking, conflict message, cancel, admin approve |
 | Browser, `admin` | 21 checks — aggregates, order/reservation queues, reviews, role enforcement |
@@ -211,7 +211,7 @@ in both roles and store the tokens. Both collections are safe to run repeatedly 
 
 The suites live in `tests/browser/`, as their own package so that `npm test` in `server/` never has to download
 a browser: `cd tests/browser && npm install && npx playwright install chromium && npm run all` prints
-`111/111 browser checks passed across 6 suites`. They write into the live demo database, so run
+`113/113 browser checks passed across 6 suites`. They write into the live demo database, so run
 `npm run db:reset` afterwards.
 
 The browser suites assert against the database or the API rather than against fixed strings: the special
