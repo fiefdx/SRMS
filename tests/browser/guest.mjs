@@ -2,6 +2,7 @@ import { chromium } from 'playwright';
 import fs from 'node:fs';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:5173';
+const API = process.env.API_URL ?? 'http://localhost:4000/api';
 const OUT = process.env.SHOT_DIR ?? '.shots';
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -89,8 +90,33 @@ await shot('13-guest-order-found');
 /* ------------------------------------------------------------ 3. guest cancel */
 console.log('\n3. the guest can cancel through the reference route');
 const cards = page.locator('article.card').filter({ hasText: ref });
-const reviewButton = await cards.locator('button', { hasText: 'Leave feedback' }).count();
-(0 === reviewButton ? ok : fail)('a guest order offers no review button', `${reviewButton}`);
+
+/* A guest order CAN be reviewed — POST /orders/reference/:ref/feedback takes the email as proof of
+   ownership. An earlier build hid the button unless there was a user, so this suite asserted the missing
+   feature as if it were the rule. It now asserts the round trip instead. */
+const reviewButton = cards.locator('button', { hasText: 'Leave feedback' });
+(1 === (await reviewButton.count()) ? ok : fail)('a guest order offers the review form');
+await reviewButton.first().click();
+await cards.locator('textarea').fill('The lamb was tender and the delivery arrived early.');
+const [fb] = await Promise.all([
+  page.waitForResponse(
+    (r) => r.url().includes('/api/orders/reference/') && r.url().includes('/feedback') && r.request().method() === 'POST',
+    { timeout: 15000 },
+  ),
+  cards.locator('button:has-text("Submit feedback")').click(),
+]);
+([200, 201].includes(fb.status()) ? ok : fail)('POST /orders/reference/:ref/feedback', `HTTP ${fb.status()}`);
+await page.waitForTimeout(1000);
+const afterReview = await page.locator('body').innerText();
+(afterReview.includes('The lamb was tender') ? ok : fail)('the review is shown on the card');
+(1 !== (await cards.locator('button:has-text("Leave feedback")').count()) ? ok : fail)(
+  'the card stops offering a second review',
+);
+const dup = await page.request.post(`${API}/orders/reference/${ref}/feedback`, {
+  data: { email, rating: 4, comment: 'trying twice' },
+});
+(409 === dup.status() ? ok : fail)('the API refuses a second review of it', `HTTP ${dup.status()}`);
+await shot('13b-guest-reviewed');
 const [patch] = await Promise.all([
   page.waitForResponse(
     (r) => r.url().includes('/api/orders/reference/') && r.request().method() === 'PATCH',

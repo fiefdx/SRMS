@@ -8,6 +8,7 @@ import CartList from '../components/CartList';
 import StatusBadge from '../components/StatusBadge';
 import StatusTimeline from '../components/StatusTimeline';
 import AsyncState from '../components/AsyncState';
+import OrderReviewForm from '../components/OrderReviewForm';
 import { formatDate, formatMoney } from '../utils/helpers';
 
 /**
@@ -34,6 +35,7 @@ export default function OrderConfirmation() {
   const [lookupError, setLookupError] = useState('');
   const [found, setFound] = useState(null);
   const [lookingUp, setLookingUp] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
 
   // Only reach for the network when the page was not handed the order and has something to look up.
   const { data, loading, error, reload } = useApi(
@@ -207,15 +209,29 @@ export default function OrderConfirmation() {
                       Cancel order
                     </button>
                   )}
-                  {order.status === 'delivered' && (
-                    <Link className="btn small" to="/orders">
-                      Leave feedback
-                    </Link>
+                  {/* Was a link to /orders, which just moved the problem somewhere else. The review is
+                      written here, against this order: the API takes it by id for an account order and by
+                      reference + email for a guest's, and the form does not need to know which. */}
+                  {order.status === 'delivered' && !order.feedback && (
+                    <button className="btn small" type="button" onClick={() => setReviewing((prev) => !prev)}>
+                      {reviewing ? 'Not now' : 'Leave feedback'}
+                    </button>
+                  )}
+                  {order.feedback && (
+                    <span className="small muted">
+                      Reviewed {'★'.repeat(order.feedback.rating)}
+                    </span>
                   )}
                   <Link className="btn ghost" to="/menu">
                     Order again
                   </Link>
                 </div>
+                {order.feedback && (
+                  <p className="small muted" style={{ marginTop: '0.6rem' }}>
+                    {order.feedback.comment}
+                  </p>
+                )}
+                {reviewing && <OrderReviewForm order={order} onDone={() => setReviewing(false)} />}
                 {order.status === 'preparing' && (
                   <p className="small muted" style={{ marginTop: '0.6rem' }}>
                     The kitchen has started, so this order can no longer be cancelled — that is the API's

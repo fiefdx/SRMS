@@ -9,4 +9,4 @@ docs/PRESENTATION-SCRIPT*.md
 
 # browser check artefacts
 .shots/
-tests/browser/node_modules/
+tests/browser/node_modules

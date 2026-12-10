@@ -4,9 +4,8 @@ import { useApp } from '../hooks/useApp';
 import StatusBadge from '../components/StatusBadge';
 import StatusTimeline from '../components/StatusTimeline';
 import AsyncState from '../components/AsyncState';
+import OrderReviewForm from '../components/OrderReviewForm';
 import { formatDate, formatMoney, pluralise } from '../utils/helpers';
-
-const RATINGS = [1, 2, 3, 4, 5];
 
 export default function Orders() {
   const {
@@ -17,13 +16,9 @@ export default function Orders() {
     reloadOrders,
     cancelOrder,
     notify,
-    addFeedback,
     findGuestOrder,
   } = useApp();
   const [feedbackFor, setFeedbackFor] = useState(null);
-  const [draft, setDraft] = useState({ rating: 5, comment: '' });
-  const [errors, setErrors] = useState({});
-  const [savingFeedback, setSavingFeedback] = useState(false);
   const [guestLookup, setGuestLookup] = useState({ reference: '', email: '' });
   const [lookupError, setLookupError] = useState('');
 
@@ -42,35 +37,6 @@ export default function Orders() {
       notify('Order found.');
     } catch (problem) {
       setLookupError(problem.message);
-    }
-  };
-
-  const handleFeedbackChange = (field, value) => {
-    setDraft((prev) => ({ ...prev, [field]: value }));
-    setErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
-  };
-
-  const submitFeedback = async (event) => {
-    event.preventDefault();
-    const nextErrors = {};
-    if (!draft.rating) nextErrors.rating = 'Choose a rating from 1 to 5.';
-    if (draft.comment.trim().length < 10) nextErrors.comment = 'Please write at least 10 characters.';
-    setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
-
-    const order = myOrders.find((o) => o.id === feedbackFor);
-    setSavingFeedback(true);
-    try {
-      // POST /orders/:id/feedback (or the guest reference route). The AI pass labels the sentiment later.
-      await addFeedback(order, { rating: Number(draft.rating), comment: draft.comment.trim() });
-      setFeedbackFor(null);
-      setDraft({ rating: 5, comment: '' });
-      notify('Thanks! Your review is stored and feeds the admin feedback analysis.');
-    } catch (problem) {
-      setErrors(problem.fieldErrors ?? {});
-      notify(problem.message, 'error');
-    } finally {
-      setSavingFeedback(false);
     }
   };
 
@@ -185,9 +151,10 @@ export default function Orders() {
                       Cancel
                     </button>
                   )}
-                  {/* A cancelled order was never eaten, and a guest order has no account to attribute a
-                      review to - the API refuses both, so neither offers the button. */}
-                  {user && order.status !== 'cancelled' && (
+                  {/* Only a cancelled order is refused a review - it was never eaten. A guest order can be
+                      reviewed too: the API accepts it against reference + email, which is the pair the guest
+                      just used to find the order in the first place. */}
+                  {order.status !== 'cancelled' && (
                     <button
                       className="btn small ghost"
                       onClick={() => setFeedbackFor(order.id)}
@@ -206,45 +173,7 @@ export default function Orders() {
                 )}
 
                 {feedbackFor === order.id && (
-                  <form className="card tight form" style={{ marginTop: '0.8rem' }} onSubmit={submitFeedback}>
-                    <div className="field">
-                      <label htmlFor={`rating-${order.id}`}>Rating</label>
-                      <select
-                        id={`rating-${order.id}`}
-                        className="select"
-                        value={draft.rating}
-                        onChange={(event) => handleFeedbackChange('rating', event.target.value)}
-                      >
-                        {RATINGS.map((value) => (
-                          <option key={value} value={value}>
-                            {value} star{value > 1 ? 's' : ''}
-                          </option>
-                        ))}
-                      </select>
-                      {errors.rating && <span className="error">{errors.rating}</span>}
-                    </div>
-
-                    <div className="field">
-                      <label htmlFor={`comment-${order.id}`}>How was it?</label>
-                      <textarea
-                        id={`comment-${order.id}`}
-                        className="textarea"
-                        value={draft.comment}
-                        onChange={(event) => handleFeedbackChange('comment', event.target.value)}
-                        placeholder="Food quality, delivery time, presentation…"
-                      />
-                      {errors.comment && <span className="error">{errors.comment}</span>}
-                    </div>
-
-                    <div className="btn-row">
-                      <button className="btn primary small" type="submit" disabled={savingFeedback}>
-                        {savingFeedback ? 'Sending…' : 'Submit feedback'}
-                      </button>
-                      <button className="btn ghost small" type="button" onClick={() => setFeedbackFor(null)}>
-                        Cancel
-                      </button>
-                    </div>
-                  </form>
+                  <OrderReviewForm order={order} onDone={() => setFeedbackFor(null)} />
                 )}
               </article>
             );
