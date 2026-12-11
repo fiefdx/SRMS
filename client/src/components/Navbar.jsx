@@ -71,7 +71,6 @@ export default function Navbar() {
                 title="Your account: profile, favourites, dietary preferences"
                 aria-label="Your account"
               >
-                <span aria-hidden="true">👤 </span>
                 {user.name} · {user.role}
               </NavLink>
               <button className="btn small ghost" onClick={signOut} style={{ marginLeft: 6 }}>
